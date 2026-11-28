@@ -427,6 +427,13 @@ function buildTransformationPlan(sourceText: string, donorBaseline: DonorStyleBa
         ? `Включай короткие фразы до 8 слов в доле, близкой к донору (${(dCorpus.sentenceLengthDistribution.short.share * 100).toFixed(0)}%; ориентир около ${Math.max(1, targetShortCount)} фраз), если это естественно для смысловой структуры.`
         : "";
 
+  const cadenceAllocationDirective =
+    dCorpus.sentenceLengthDistribution.short.share >= 0.12 ||
+    dCorpus.sentenceLengthDistribution.long.share >= 0.12 ||
+    dCorpus.sentenceLengthDistribution.veryLong.share >= 0.08
+      ? `РАСПРЕДЕЛЕНИЕ РИТМА ПО ВСЕМУ ТЕКСТУ: для объёма этого исходника ориентир — около ${estTargetSentences} предложений: ${targetShortCount} коротких (5–8 слов), ${targetLongCount} длинных (21–35 слов) и ${targetVeryLongCount} очень длинных (свыше 35 слов); остальные — средней длины. Распредели короткие и длинные предложения по началу, середине и концу, не ставь их одной группой. Короткие фразы должны быть грамматически завершёнными и передавать целую мысль; не превращай их в обрывки. Не своди долю коротких фраз к нулю, если у донора она заметна. Числа приблизительны: точность смысла и естественная грамматика важнее механического счёта.`
+      : "";
+
   const dSubordinate = donorBaseline.profile.features.find((f) => f.id === "syntax.subordinate-markers")?.rate ?? 0;
   const sSubordinate = sourceMap.get("syntax.subordinate-markers") ?? 0;
   const subordinateDirective =
@@ -493,6 +500,7 @@ function buildTransformationPlan(sourceText: string, donorBaseline: DonorStyleBa
     ...(sentenceRecompositionDirective ? [sentenceRecompositionDirective] : []),
     `Ритм фраз: ${lengthDirective}`,
     ...(varianceDirective ? [varianceDirective] : []),
+    ...(cadenceAllocationDirective ? [cadenceAllocationDirective] : []),
     `Целевые доли длин предложений: короткие (<=8 сл.) ${(dCorpus.sentenceLengthDistribution.short.share * 100).toFixed(0)}%, средние (9-20 сл.) ${(dCorpus.sentenceLengthDistribution.medium.share * 100).toFixed(0)}%, длинные (21-35 сл.) ${(dCorpus.sentenceLengthDistribution.long.share * 100).toFixed(0)}%, очень длинные (>35 сл.) ${(dCorpus.sentenceLengthDistribution.veryLong.share * 100).toFixed(0)}%.`,
     `Абзацы: ${paragraphDirective}`,
     ...(paragraphSplitDirective ? [paragraphSplitDirective] : []),
