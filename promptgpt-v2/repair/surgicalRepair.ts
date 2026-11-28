@@ -243,6 +243,7 @@ export async function repairCandidateSurgically(input: {
   }
 
   let repairedText = input.candidateText;
+  const appliedPatches: Array<RepairPatch & { span: TextSpan }> = [];
   for (const patch of [...nonOverlappingPatches].sort((a, b) => b.span.start - a.span.start)) {
     // Offsets and expected text both come from the unchanged candidate and
     // the validated critic report, never from model-supplied coordinates.
@@ -252,9 +253,10 @@ export async function repairCandidateSurgically(input: {
     }
     repairedText = repairedText.slice(0, patch.span.start) +
       patch.replacement + repairedText.slice(patch.span.end);
+    appliedPatches.push(patch);
   }
 
-  if (nonOverlappingPatches.length < actionable.length) {
+  if (appliedPatches.length < actionable.length) {
     patchWarnings.push("Не все замечания исправлены: оставшиеся фрагменты требуют повторного критического анализа или ручной проверки.");
   }
 
@@ -262,8 +264,8 @@ export async function repairCandidateSurgically(input: {
     applied: repairedText !== input.candidateText,
     originalFingerprint,
     repairedText,
-    patchesApplied: nonOverlappingPatches.filter((patch) => repairedText !== input.candidateText).length,
-    patches: nonOverlappingPatches.map(({ issueId, expectedText, replacement }) => ({ issueId, expectedText, replacement })),
+    patchesApplied: appliedPatches.length,
+    patches: appliedPatches.map(({ issueId, expectedText, replacement }) => ({ issueId, expectedText, replacement })),
     warnings: [...new Set(patchWarnings)],
   };
 }
