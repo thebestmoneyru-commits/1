@@ -111,23 +111,21 @@ export function validateLogicalRelationAssessments(
       const toAt = candidateText.indexOf(assessment.toEvidence);
       const forwardCues = ["поэтому", "вследствие чего", "вследствие этого", "в результате чего", "так что", "по этой причине"];
       const backwardCues = ["поскольку", "потому что", "так как", "ибо"];
-      const cueAt = (cues: string[]) => {
-        let best = -1;
-        for (const cue of cues) {
-          const at = candidateText.toLocaleLowerCase("ru-RU").indexOf(cue);
-          if (at >= 0 && (best < 0 || at < best)) best = at;
-        }
-        return best;
-      };
-      const forwardAt = cueAt(forwardCues);
-      const backwardAt = cueAt(backwardCues);
       const causeAt = relation.kind === "cause" ? fromAt : toAt;
       const effectAt = relation.kind === "cause" ? toAt : fromAt;
-      const forwardPreserved = forwardAt >= 0 && causeAt < forwardAt && forwardAt < effectAt;
-      const backwardPreserved = backwardAt >= 0 && effectAt < backwardAt && backwardAt < causeAt;
-      const anyExplicitCue = forwardAt >= 0 || backwardAt >= 0;
-      if (anyExplicitCue && !forwardPreserved && !backwardPreserved) {
-        issues.push(`Связь ${relationKey}: порядок причины, причинного союза и следствия противоречит исходному направлению.`);
+      const left = Math.min(causeAt, effectAt);
+      const right = Math.max(causeAt, effectAt);
+      // Only inspect the text between these two grounded endpoints. A causal
+      // marker elsewhere in the candidate must not affect this relation.
+      const between = candidateText.slice(left, right).toLocaleLowerCase("ru-RU");
+      const hasCue = (cues: string[]) => cues.some((cue) => between.includes(cue));
+      const hasForwardCue = hasCue(forwardCues);
+      const hasBackwardCue = hasCue(backwardCues);
+      const forwardPreserved = causeAt < effectAt && hasForwardCue && !hasBackwardCue;
+      const backwardPreserved = effectAt < causeAt && hasBackwardCue && !hasForwardCue;
+      const hasExplicitCue = hasForwardCue || hasBackwardCue;
+      if (hasExplicitCue && !forwardPreserved && !backwardPreserved) {
+        issues.push(`Связь ${relationKey}: причинный маркер между связанными положениями противоречит исходному направлению.`);
       }
     }
     if (assessment.status !== "preserved") {
