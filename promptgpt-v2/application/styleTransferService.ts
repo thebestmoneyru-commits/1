@@ -400,6 +400,7 @@ export class StyleTransferService {
               warnings: [...styleReport.warnings],
             };
             const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
               sourceText: request.sourceText,
               finalText: candidate.text,
               candidateProfile: profile,
@@ -600,6 +601,7 @@ export class StyleTransferService {
               warnings: [...fallbackStyleReport.warnings, warningMsg],
             };
             const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
               sourceText: request.sourceText,
               finalText: candidate.text,
               candidateProfile: fallbackProfile,
@@ -997,6 +999,7 @@ export class StyleTransferService {
 
           if (wasAcceptedBeforeCritic && !needsCriticPolish) {
             const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
               sourceText: request.sourceText,
               finalText: currentText,
               candidateProfile: currentProfile,
@@ -1043,6 +1046,7 @@ export class StyleTransferService {
 
           if (!currentEvaluation.semanticReport.passed) {
             const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
               sourceText: request.sourceText,
               finalText: candidate.text,
               candidateProfile: currentProfile,
@@ -1225,6 +1229,7 @@ export class StyleTransferService {
                   admissible: true,
                 };
                 const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
                   sourceText: request.sourceText,
                   finalText: pipeline.finalText,
                   candidateProfile: this.deps.styleProfiler.analyze(pipeline.finalText),
@@ -1273,6 +1278,7 @@ export class StyleTransferService {
                 });
               } else {
                 const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
                   sourceText: request.sourceText,
                   finalText: currentText,
                   candidateProfile: currentProfile,
@@ -1321,6 +1327,7 @@ export class StyleTransferService {
               }
             } else {
               const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
                 sourceText: request.sourceText,
                 finalText: pipeline.finalText,
                 candidateProfile: this.deps.styleProfiler.analyze(pipeline.finalText),
@@ -1362,6 +1369,7 @@ export class StyleTransferService {
           } catch (error) {
             const criticRepairDurationMs = Math.max(0, this.now() - criticRepairStartedAt);
             const diagnostics = buildAdvancedDiagnostics({
+              steps: diagnosticSteps,
               sourceText: request.sourceText,
               finalText: currentText,
               candidateProfile: currentProfile,
