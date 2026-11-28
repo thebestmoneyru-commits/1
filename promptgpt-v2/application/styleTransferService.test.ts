@@ -101,6 +101,11 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       (advancedAudit?.summary?.totalSteps ?? 0) > 0 && (advancedAudit?.steps?.length ?? 0) > 0,
       "advanced diagnostics must summarize the same executed candidate stages instead of reporting totalSteps=0",
     );
+    assert(
+      advancedAudit?.steps?.some((step: any) => step.step === "style-critic-repair" && step.status === "skip") &&
+        (advancedAudit?.summary?.skippedSteps ?? 0) >= 1,
+      "advanced diagnostics must include intentionally skipped stages as skipped, never as successful checks",
+    );
     const audit = result.candidates[0]?.diagnosticSteps ?? [];
     assert(audit.some((step) => step.stage === "semantic-verification" && step.status === "completed"),
       "candidate diagnostics must record successful semantic verification");
