@@ -507,6 +507,7 @@ export class StyleTransferService {
                     sourceText: request.sourceText,
                     candidateText: candidate.text!,
                     propositions: request.inventory.propositions,
+                    donorText: request.donorBaseline.donorText,
                     signal: request.signal,
                   }),
                 request.signal,
@@ -521,6 +522,7 @@ export class StyleTransferService {
                       sourceText: request.sourceText,
                       candidateText: candidate.text!,
                       propositions: request.inventory.propositions,
+                    donorText: request.donorBaseline.donorText,
                       signal: request.signal,
                     }),
                   request.signal,
@@ -531,6 +533,7 @@ export class StyleTransferService {
                       sourceText: request.sourceText,
                       candidateText: candidate.text!,
                       propositions: request.inventory.propositions,
+                    donorText: request.donorBaseline.donorText,
                       signal: request.signal,
                     }),
                   request.signal,
@@ -837,6 +840,7 @@ export class StyleTransferService {
                           sourceText: request.sourceText,
                           candidateText: restoredText,
                           propositions: request.inventory.propositions,
+                    donorText: request.donorBaseline.donorText,
                           signal: request.signal,
                         }),
                       request.signal,
@@ -851,6 +855,7 @@ export class StyleTransferService {
                             sourceText: request.sourceText,
                             candidateText: restoredText,
                             propositions: request.inventory.propositions,
+                    donorText: request.donorBaseline.donorText,
                             signal: request.signal,
                           }),
                         request.signal,
@@ -861,6 +866,7 @@ export class StyleTransferService {
                             sourceText: request.sourceText,
                             candidateText: restoredText,
                             propositions: request.inventory.propositions,
+                    donorText: request.donorBaseline.donorText,
                             signal: request.signal,
                           }),
                         request.signal,
@@ -1103,37 +1109,40 @@ export class StyleTransferService {
                 semanticVerifier: {
                   ...(this.deps.semanticVerifier.assessCombined
                     ? {
-                        assessCombined: ({ sourceText, candidateText, propositions }) =>
+                        assessCombined: ({ sourceText, candidateText, propositions, donorText }) =>
                           runWithTimeoutRetry(
                             () =>
                               this.deps.semanticVerifier.assessCombined!({
                                 sourceText,
                                 candidateText,
                                 propositions,
+                                donorText: donorText ?? request.donorBaseline.donorText,
                                 signal: request.signal,
                               }),
                             request.signal,
                           ),
                       }
                     : {}),
-                  assess: ({ sourceText, candidateText, propositions }) =>
+                  assess: ({ sourceText, candidateText, propositions, donorText }) =>
                     runWithTimeoutRetry(
                       () =>
                         this.deps.semanticVerifier.assess({
                           sourceText,
                           candidateText,
                           propositions,
+                          donorText: donorText ?? request.donorBaseline.donorText,
                           signal: request.signal,
                         }),
                       request.signal,
                     ),
-                  assessRelations: ({ sourceText, candidateText, propositions }) =>
+                  assessRelations: ({ sourceText, candidateText, propositions, donorText }) =>
                     runWithTimeoutRetry(
                       () =>
                         this.deps.semanticVerifier.assessRelations({
                           sourceText,
                           candidateText,
                           propositions,
+                          donorText: donorText ?? request.donorBaseline.donorText,
                           signal: request.signal,
                         }),
                       request.signal,
