@@ -77,12 +77,15 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
     )({ requestId: "attributive-modifier-preservation", sourceText: modifierSource, donorText: donor });
     const extractionPrompt = prompts[0] ?? "";
+    const completenessPrompt = prompts.find((item) => item.includes("ОБЯЗАТЕЛЬНЫЙ КОНТРОЛЬ ОБОСОБЛЕННЫХ ОБОРОТОВ"));
     const interpretationPrompt = prompts.find((item) => item.includes("ОБЯЗАТЕЛЬНО ПРОВЕРЯЙ ПОЛНОТУ ПРИЧАСТНЫХ"));
     assert(
       extractionPrompt.includes("базирующаяся исключительно на материи") &&
       extractionPrompt.includes("Не сокращай такой модификатор до одного наречия") &&
+      completenessPrompt?.includes("sourceSpan и summary сами по себе не доказывают") &&
+      completenessPrompt.includes("неизбежно сталкиваясь") &&
       interpretationPrompt?.includes("утрачено основное отношение/признак"),
-      "extraction and independent interpretation audit prompts must explicitly preserve full participial modifiers rather than isolated adverbs",
+      "extraction, completeness and interpretation audits must preserve full attributive and trailing participial content",
     );
     assert(
       modifierPrepared.inventory.propositions[0]?.qualifications.some((item) =>
