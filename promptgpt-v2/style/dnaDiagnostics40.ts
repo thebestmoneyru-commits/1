@@ -784,7 +784,7 @@ export function buildDnaDiagnostics40(input: DnaDiagnostics40Input): DnaDiagnost
     donorValue: anomalyComparisons.map((item) => item.donorRate.toFixed(3)).join(" / "),
     sourceValue: anomalyComparisons.map((item) => item.sourceRate.toFixed(3)).join(" / "),
     resultValue: anomalyComparisons.map((item) => item.resultRate.toFixed(3)).join(" / "),
-    targetRule: "не нормализовать подтверждённые донорские отклонения; сопоставимая частота",
+    targetRule: "учитываются только пунктуационные шероховатости и два вида повторов; орфографические и грамматические ошибки отдельно не классифицируются",
     status: statusFromScore(p24Score),
     score: p24Score,
     diagnosis: p24Score >= 72
