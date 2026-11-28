@@ -196,6 +196,8 @@ export interface SemanticVerifier {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    /** Exact donor corpus is supplied only to identify donor-confirmed form anomalies, never for content transfer. */
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<SemanticVerificationBundle>;
   /** Compatibility fallback for adapters that have not implemented combined verification. */
@@ -203,12 +205,14 @@ export interface SemanticVerifier {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<PropositionAssessment[]>;
   assessRelations(input: {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<LogicalRelationAssessment[]>;
 }
