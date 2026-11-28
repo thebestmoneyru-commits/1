@@ -77,5 +77,14 @@ export function runLogicalRelationPreservationSelfTests(): { passed: number; nam
     "a cause-before-effect source relation must not pass when the effect is presented as the because-clause cause");
   names.push("reject reversed causal direction despite a model-preserved label");
 
+  const unrelatedCue = validateLogicalRelationAssessments(
+    "Дождь пошёл, поэтому путники укрылись в храме. Поскольку ветер усилился, окна закрыли.",
+    propositions,
+    clean,
+  );
+  assert(unrelatedCue.passed,
+    "a causal marker in an unrelated sentence must not alter the assessment of this relation");
+  names.push("ignore unrelated causal markers outside grounded relation endpoints");
+
   return { passed: names.length, names };
 }
