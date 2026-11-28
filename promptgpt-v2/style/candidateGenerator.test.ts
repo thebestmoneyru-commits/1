@@ -203,6 +203,8 @@ export async function runCandidateGeneratorSelfTests(): Promise<{ passed: number
     planPrompt.includes("КОНТРОЛЬ РЕЗУЛЬТАТА") &&
     planPrompt.includes("ГЛУБОКАЯ ПЕРЕСТРОЙКА БЕЗ МЕХАНИЧЕСКОГО АНТИ-КОПИРОВАНИЯ") &&
     planPrompt.includes("ЗАПРЕТ ИНВЕРСИИ ПРИЧИНЫ И СЛЕДСТВИЯ") &&
+    planPrompt.includes("РАСПРЕДЕЛЕНИЕ РИТМА ПО ВСЕМУ ТЕКСТУ") &&
+    planPrompt.includes("Не своди долю коротких фраз к нулю") &&
     planPrompt.includes("ПУНКТУАЦИОННЫЕ ОРИЕНТИРЫ, НЕ МЕХАНИЧЕСКИЕ КВОТЫ") &&
     planPrompt.includes("ДРОБИ длинные фразы") &&
     planPrompt.includes("не навязывай фиксированное число абзацев") &&
