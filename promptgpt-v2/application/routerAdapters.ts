@@ -52,10 +52,12 @@ const RELATION_ASSESSMENT_ARRAY_SCHEMA = {
       relationKey: { type: Type.STRING },
       status: { type: Type.STRING, enum: ["preserved", "changed", "omitted", "uncertain"] },
       outputEvidence: { type: Type.ARRAY, items: { type: Type.STRING } },
+      fromEvidence: { type: Type.STRING },
+      toEvidence: { type: Type.STRING },
       rationale: { type: Type.STRING },
       confidence: { type: Type.NUMBER },
     },
-    required: ["relationKey", "status", "outputEvidence", "rationale", "confidence"],
+    required: ["relationKey", "status", "outputEvidence", "fromEvidence", "toEvidence", "rationale", "confidence"],
   },
 };
 
@@ -319,6 +321,7 @@ function validateRelationAssessments(value: unknown): value is LogicalRelationAs
     isRecord(item) && isNonEmptyString(item.relationKey) &&
     ["preserved", "changed", "omitted", "uncertain"].includes(String(item.status)) &&
     Array.isArray(item.outputEvidence) && item.outputEvidence.every((evidence) => typeof evidence === "string") &&
+    isNonEmptyString(item.fromEvidence) && isNonEmptyString(item.toEvidence) &&
     typeof item.rationale === "string" && isFiniteNumberInRange(item.confidence, 0, 1)
   );
 }
@@ -614,8 +617,8 @@ export function createRouterAdapters(
           "Оцени каждую исходную логическую связь ровно один раз: направление причины и следствия, временной порядок, условия, уступки, цель, противопоставление, сравнение и атрибуцию.",
           "НАПРАВЛЕНИЕ РЕБРА: kind=\"cause\" означает from=причина -> to=следствие; kind=\"effect\" означает from=следствие -> to=причина. Не путай направление ребра с порядком слов/предложений. Например, kind=\"effect\", from=p15, to=p14 означает, что p14 — причина, p15 — следствие; фраза «p14 вызывает p15» сохраняет связь, даже если причина стоит раньше следствия.",
           "Факты могут сохраниться, даже если связь между ними перевёрнута, ослаблена или исчезла. Не считай простое наличие обоих фактов сохранением связи.",
-          "Для каждой связи верни status: preserved, changed, omitted или uncertain. Не требуй исходный союз дословно: допускай равнозначную синтаксическую конструкцию, если сохраняется то же отношение между теми же положениями и его направление. Пропуск запятой или стилевые отклонения/ошибки формы, перенесённые из донора, не означают утрату логической связи, если смысл и направление отношения однозначно сохранены. КРИТИЧЕСКОЕ ПРАВИЛО ЦИТИРОВАНИЯ outputEvidence: при preserved массив outputEvidence должен содержать 1–2 точные, непрерывные, дословные подстроки ИМЕННО из CANDIDATE JSON без «...», без изменений и без цитат из ORIGINAL SOURCE JSON. Не оставляй outputEvidence пустым и не выдумывай цитаты.",
-          "relationKey должен дословно совпадать с ключом связи из SOURCE RELATIONS JSON. rationale пиши кратко (3–10 слов). Верни только JSON-массив объектов {relationKey,status,outputEvidence,rationale,confidence}.",
+          "Для каждой связи верни status: preserved, changed, omitted или uncertain. Не требуй исходный союз дословно: допускай равнозначную синтаксическую конструкцию, если сохраняется то же отношение между теми же положениями и его направление. Пропуск запятой или стилевые отклонения/ошибки формы, перенесённые из донора, не означают утрату логической связи, если смысл и направление отношения однозначно сохранены. КРИТИЧЕСКОЕ ПРАВИЛО: кроме outputEvidence, обязательно верни fromEvidence и toEvidence — по одному короткому точному непрерывному фрагменту кандидата, подтверждающему именно соответствующий конец связи; каждый фрагмент должен быть дословной подстрокой CANDIDATE JSON. Для причинных связей не путай причину и следствие: при «поскольку/так как/потому что» следствие обычно находится до союза, причина после; при «поэтому/вследствие чего/так что» причина находится до маркера, следствие после. Не ставь preserved, если порядок концов и явный причинный маркер противоречат исходному направлению. Не оставляй поля пустыми и не выдумывай цитаты.",
+          "relationKey должен дословно совпадать с ключом связи из SOURCE RELATIONS JSON. rationale пиши кратко (3–10 слов). Верни только JSON-массив объектов {relationKey,status,outputEvidence,fromEvidence,toEvidence,rationale,confidence}.",
           "", "ORIGINAL SOURCE JSON:", JSON.stringify(sourceText),
           "", "CANDIDATE JSON:", JSON.stringify(candidateText),
           "", "SOURCE RELATIONS JSON:", JSON.stringify([...relations.entries()].map(([relationKey, relation]) => ({ relationKey, relation }))),
