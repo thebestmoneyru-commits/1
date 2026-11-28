@@ -64,32 +64,18 @@ export function runLogicalRelationPreservationSelfTests(): { passed: number; nam
   names.push("reject low-confidence relation preservation");
 
   const reversedByBecause = validateLogicalRelationAssessments(
-    "Путники укрылись в храме, поскольку дождь пошёл.",
+    "Дождь пошёл, поскольку путники укрылись в храме.",
     propositions,
     [{
       ...clean[0],
       outputEvidence: ["поскольку"],
       fromEvidence: "Дождь пошёл",
-      toEvidence: "Путники укрылись",
+      toEvidence: "путники укрылись",
     }],
   );
   assert(!reversedByBecause.passed,
-    "a cause-before-effect source relation must not pass when the effect is placed before a because-clause cause");
+    "a cause-before-effect source relation must not pass when the effect is presented as the because-clause cause");
   names.push("reject reversed causal direction despite a model-preserved label");
-
-  const correctBecause = validateLogicalRelationAssessments(
-    "Путники укрылись в храме, поскольку дождь пошёл.",
-    propositions,
-    [{
-      ...clean[0],
-      outputEvidence: ["поскольку"],
-      fromEvidence: "Дождь пошёл",
-      toEvidence: "Путники укрылись",
-      // The source relation in this fixture is deliberately cause->effect;
-      // the clause order above expresses effect before cause, so it is rejected.
-    }],
-  );
-  assert(!correctBecause.passed, "the same reversed clause order must remain rejected");
 
   return { passed: names.length, names };
 }
