@@ -192,7 +192,7 @@ export async function repairCandidateSurgically(input: {
   const seen = new Set<string>();
   const patches: Array<RepairPatch & { span: TextSpan }> = [];
   const patchWarnings: string[] = [];
-  const normalizePatchAnchor = (value: string) => value.replace(/\\s+/gu, " ").trim();
+  const normalizePatchAnchor = (value: string) => value.replace(/\s+/gu, " ").trim();
 
   // A single malformed or stale model patch must not abort the entire repair
   // cycle. Only patches anchored to the critic's exact, verified candidate span
