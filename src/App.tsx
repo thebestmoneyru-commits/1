@@ -1492,7 +1492,22 @@ export default function App() {
   const [activeWorkbenchDetector, setActiveWorkbenchDetector] = useState<string | null>(null);
 
   // Style DNA
-  const [donorText, setDonorText] = useState(SAMPLE_DONOR_TEXT);
+  const [donorText, setDonorTextState] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('promptgpt_style_dna_donor_text');
+      return saved !== null ? saved : SAMPLE_DONOR_TEXT;
+    } catch {
+      return SAMPLE_DONOR_TEXT;
+    }
+  });
+  const handleChangeDonorText = (value: string) => {
+    setDonorTextState(value);
+    try {
+      localStorage.setItem('promptgpt_style_dna_donor_text', value);
+    } catch {
+      /* хранилище недоступно или переполнено */
+    }
+  };
   const [contentText, setContentText] = useState(SAMPLE_CONTENT_TEXT);
   const [dnaResultText, setDnaResultText] = useState('');
   const [dnaElapsedMs, setDnaElapsedMs] = useState<number | null>(null);
@@ -3528,8 +3543,8 @@ export default function App() {
                 hint="Откуда брать стиль речи, длину фраз, пунктуацию и ритм (факты из Текста 1 в результат не переносятся)."
                 focusBorder="focus:border-emerald-500"
                 value={donorText}
-                onChange={setDonorText}
-                onSample={() => setDonorText(SAMPLE_DONOR_TEXT)}
+                onChange={handleChangeDonorText}
+                onSample={() => handleChangeDonorText(SAMPLE_DONOR_TEXT)}
                 placeholder="Вставьте текст-образец нужного стиля..."
               />
               <TextInputCard
