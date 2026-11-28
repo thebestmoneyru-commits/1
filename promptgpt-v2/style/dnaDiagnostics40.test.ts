@@ -129,6 +129,7 @@ export function runDnaDiagnostics40SelfTests(): { passed: number; names: string[
       selectedCandidateId: "candidate-anchor-loss",
       candidates: [{
         candidateId: "candidate-anchor-loss",
+        finalText: goodResult,
         finalEvaluation: {
           semanticReport: {
             passed: false,
