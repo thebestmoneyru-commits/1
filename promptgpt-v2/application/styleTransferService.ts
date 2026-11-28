@@ -68,6 +68,22 @@ export interface StyleTransferServiceDependencies {
   now?: () => number;
 }
 
+function syncAdvancedDiagnosticSteps(
+  diagnostics: ReturnType<typeof buildAdvancedDiagnostics>,
+  diagnosticSteps: readonly CandidateDiagnosticStep[],
+): void {
+  const refreshed = buildAdvancedDiagnostics({
+    steps: diagnosticSteps.map((item) => ({
+      step: item.stage,
+      status: item.status,
+      detail: item.detail,
+      durationMs: item.durationMs,
+    })),
+  });
+  diagnostics.steps = refreshed.steps;
+  diagnostics.summary = refreshed.summary;
+}
+
 async function runWithTimeoutRetry<T>(
   fn: () => Promise<T>,
   signal?: AbortSignal,
@@ -477,6 +493,7 @@ export class StyleTransferService {
                 detail: "Кандидат принят без фильтрации.",
               },
             );
+            syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
             outcomes.push({
               candidateId: candidate.candidateId,
               initial,
@@ -664,6 +681,7 @@ export class StyleTransferService {
                 detail: "Кандидат выдан в статусе needs-review (с полной стилевой оценкой без блокировки).",
               },
             );
+            syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
             outcomes.push({
               candidateId: candidate.candidateId,
               initial: fallbackEvaluation,
@@ -1034,6 +1052,7 @@ export class StyleTransferService {
               status: "skipped",
               detail: "Не запускалось: кандидат уже прошёл порог принятия и стиля; дополнительная полировка не требовалась.",
             });
+            syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
             outcomes.push({
               candidateId: candidate.candidateId,
               initial,
@@ -1087,6 +1106,7 @@ export class StyleTransferService {
               detail:
                 "Не запускалось намеренно: обязательная проверка смысла не пройдена, поэтому стилистическая правка заблокирована.",
             });
+            syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
             outcomes.push({
               candidateId: candidate.candidateId,
               initial,
@@ -1270,7 +1290,8 @@ export class StyleTransferService {
                     criticRepairMs: criticRepairDurationMs,
                   },
                 });
-                outcomes.push({
+                syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
+            outcomes.push({
                   candidateId: candidate.candidateId,
                   initial,
                   finalText: pipeline.finalText,
@@ -1324,7 +1345,8 @@ export class StyleTransferService {
                     criticRepairMs: criticRepairDurationMs,
                   },
                 });
-                outcomes.push({
+                syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
+            outcomes.push({
                   candidateId: candidate.candidateId,
                   initial,
                   finalText: currentText,
@@ -1378,7 +1400,8 @@ export class StyleTransferService {
                   criticRepairMs: criticRepairDurationMs,
                 },
               });
-              outcomes.push({
+              syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
+            outcomes.push({
                 candidateId: candidate.candidateId,
                 initial,
                 finalText: pipeline.finalText,
@@ -1454,6 +1477,7 @@ export class StyleTransferService {
                   }
                 : currentEvaluation;
 
+            syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
             outcomes.push({
               candidateId: candidate.candidateId,
               initial,
