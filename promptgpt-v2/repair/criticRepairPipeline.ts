@@ -11,18 +11,21 @@ export interface IndependentSemanticVerifier {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<PropositionAssessment[]>;
   assessRelations(input: {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<LogicalRelationAssessment[]>;
   assessCombined?(input: {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<{ propositionAssessments: PropositionAssessment[]; relationAssessments: LogicalRelationAssessment[] }>;
 }
@@ -80,6 +83,7 @@ export async function runCriticRepairPipeline(
         sourceText: input.sourceText,
         candidateText: input.candidateText,
         propositions: input.inventory.propositions,
+        donorText: input.donorBaseline.donorText,
         signal: input.signal,
       });
   const [criticReport, beforeAssessments, beforeRelationAssessments, beforeProfile] = await Promise.all([
@@ -100,6 +104,7 @@ export async function runCriticRepairPipeline(
             sourceText: input.sourceText,
             candidateText: input.candidateText,
             propositions: input.inventory.propositions,
+            donorText: input.donorBaseline.donorText,
             signal: input.signal,
           }),
     input.initialVerification
@@ -110,6 +115,7 @@ export async function runCriticRepairPipeline(
             sourceText: input.sourceText,
             candidateText: input.candidateText,
             propositions: input.inventory.propositions,
+            donorText: input.donorBaseline.donorText,
             signal: input.signal,
           }),
     input.initialVerification
@@ -142,6 +148,7 @@ export async function runCriticRepairPipeline(
         sourceText: input.sourceText,
         candidateText: finalText,
         propositions: input.inventory.propositions,
+        donorText: input.donorBaseline.donorText,
         signal: input.signal,
       });
       repairedAssessments = combinedAfter.propositionAssessments;
