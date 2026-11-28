@@ -149,7 +149,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
           ];
         },
         async assessRelations() {
-          return [{ relationKey: key, status: "changed" as const, outputEvidence: ["После службы"], rationale: "Временная связь изменена.", confidence: 0.99 }];
+          return [{ relationKey: key, status: "changed" as const, outputEvidence: ["После службы"], fromEvidence: sourceText.slice(0, firstEnd), toEvidence: sourceText.slice(secondStart, secondEnd), rationale: "Временная связь изменена.", confidence: 0.99 }];
         },
       },
       styleProfiler: {
