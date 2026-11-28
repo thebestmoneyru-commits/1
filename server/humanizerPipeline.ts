@@ -1105,8 +1105,6 @@ export function extractDonorDNAProfile(donorText: string): DonorDNAProfile {
   const authorialDeviations = extractAuthorialDeviationProfile(donorText);
 
   return {
-    authorialDnaMatch,
-    donorAnomalyMatch,
     sentenceCount: sentences.length,
     paragraphCount: Math.max(1, paragraphs.length),
     avgSentPerPara,
@@ -2229,6 +2227,8 @@ export function diagnoseTextDefects(
     .slice(0, 12);
 
   return {
+    authorialDnaMatch,
+    donorAnomalyMatch,
     sentenceCount: sentences.length,
     paragraphCount: paragraphs.length,
     avgLen,
