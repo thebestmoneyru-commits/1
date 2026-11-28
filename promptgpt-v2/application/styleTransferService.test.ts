@@ -96,7 +96,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     assert(result.dnaDiagnostics40?.totalParameters === 40, "successful transfer must expose the complete 40-point Style DNA report");
     assert(result.dnaDiagnostics40?.parameters.length === 40, "40-point diagnostics must contain all sequential parameters");
     assert((result.dnaDiagnostics40?.profileQuality.donor.words ?? 0) > 0, "40-point diagnostics must analyze the original donor corpus");
-    const advancedAudit = result.candidates[0]?.diagnostics;
+    const advancedAudit = result.candidates[0]?.diagnostics as { summary?: { totalSteps?: number }; steps?: unknown[] } | undefined;
     assert(
       (advancedAudit?.summary.totalSteps ?? 0) > 0 && (advancedAudit?.steps.length ?? 0) > 0,
       "advanced diagnostics must summarize the same executed candidate stages instead of reporting totalSteps=0",
