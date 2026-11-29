@@ -104,7 +104,13 @@ export function evaluateCandidate(
       styleReport.score < options.minimumStyleScore);
 
   const donorStyleIsReliable = input.donorBaseline.profile.status === "sufficient";
-  const needsReview = styleReport.status === "insufficient-candidate" ||
+  if (!donorStyleIsReliable) {
+    warnings.push(
+      `Донорский образец имеет статус «${input.donorBaseline.profile.status}» (${input.donorBaseline.profile.corpus.words} слов, ${input.donorBaseline.profile.corpus.sentences} предложений); автоматическое подтверждение точности переноса невозможно.`,
+    );
+  }
+  const needsReview = !donorStyleIsReliable ||
+    styleReport.status === "insufficient-candidate" ||
     styleReport.status === "incompatible-profiles" ||
     (donorStyleIsReliable && (styleReport.status !== "scored" || styleReport.score === null ||
       styleReport.confidence < options.minimumStyleConfidence));
