@@ -30,6 +30,25 @@ export function shouldAcceptAntiCopyRewrite(input: {
   return reasonableLength && meaningfulReduction && absoluteCeiling;
 }
 
+/**
+ * Prefer a materially less source-like rewrite for downstream semantic/style
+ * evaluation even when it has not yet reached the strict anti-copy ceiling.
+ * This does NOT accept the final transfer: semantic checks and the Style DNA
+ * threshold remain mandatory.
+ */
+export function shouldPreferAntiCopyRewrite(input: {
+  sourceOverlap: number;
+  rewrittenOverlap: number;
+  sourceLength: number;
+  rewrittenLength: number;
+}): boolean {
+  const reasonableLength =
+    input.rewrittenLength >= input.sourceLength * 0.88;
+  const requiredReduction = Math.max(0.08, input.sourceOverlap * 0.12);
+  return reasonableLength &&
+    input.rewrittenOverlap <= input.sourceOverlap - requiredReduction;
+}
+
 const PROPOSITION_ASSESSMENT_ARRAY_SCHEMA = {
   type: Type.ARRAY,
   items: {
@@ -467,6 +486,19 @@ export function createRouterAdapters(
             rewrittenLength: rewritten.trim().length,
             maxAllowedOverlap: overlapThreshold,
           })) {
+            return rewritten;
+          }
+          // Keep a materially improved retry for downstream semantic/style
+          // evaluation instead of silently reverting to the more source-like draft.
+          if (shouldPreferAntiCopyRewrite({
+            sourceOverlap: firstOverlap,
+            rewrittenOverlap,
+            sourceLength: sourceText.trim().length,
+            rewrittenLength: rewritten.trim().length,
+          })) {
+            options.onModelNote?.(
+              `Кандидат ${candidateIndex + 1}: повторная версия уменьшила дословное совпадение до ${Math.round(rewrittenOverlap * 100)}%, но строгий предел ${Math.round(overlapThreshold * 100)}% ещё не достигнут; улучшенный вариант передан на обязательные смысловую и стилевую проверки без автоматического принятия.`,
+            );
             return rewritten;
           }
         } catch {
