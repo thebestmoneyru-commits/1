@@ -6,6 +6,8 @@ export interface StyleTransferQualityGateInput {
   donorText: string;
   outputText: string;
   styleIntensity?: number;
+  /** Require donor-specific openers/connectors only when the donor corpus is reliable. */
+  requireDonorAdoption?: boolean;
 }
 
 export interface StyleTransferQualityGateResult {
@@ -104,26 +106,32 @@ export function evaluateStyleTransferQualityGate(
     issues.push(`Объём результата составляет ${wordRatio.toFixed(2)} от исходника; целевой диапазон 0.88–1.20.`);
   }
 
-  const donorOpenerCounts = new Map<string, number>();
-  for (const opener of openers(donorText)) {
-    donorOpenerCounts.set(opener, (donorOpenerCounts.get(opener) ?? 0) + 1);
-  }
-  const topDonorOpeners = [...donorOpenerCounts.entries()]
-    .sort((left, right) => right[1] - left[1])
-    .slice(0, 12)
-    .map(([opener]) => opener);
-  const outputOpenerSet = new Set(outputOpeners);
-  const donorOpenerMatches = topDonorOpeners.filter((opener) => outputOpenerSet.has(opener)).length;
-  if (topDonorOpeners.length > 0 && donorOpenerMatches === 0) {
-    issues.push("Не перенесён ни один устойчивый зачин донора.");
-  }
+  let donorOpenerMatches = 0;
+  let topDonorOpeners: string[] = [];
+  let donorConnectors: string[] = [];
+  let sharedConnectors: string[] = [];
+  if (input.requireDonorAdoption !== false) {
+    const donorOpenerCounts = new Map<string, number>();
+    for (const opener of openers(donorText)) {
+      donorOpenerCounts.set(opener, (donorOpenerCounts.get(opener) ?? 0) + 1);
+    }
+    topDonorOpeners = [...donorOpenerCounts.entries()]
+      .sort((left, right) => right[1] - left[1])
+      .slice(0, 12)
+      .map(([opener]) => opener);
+    const outputOpenerSet = new Set(outputOpeners);
+    donorOpenerMatches = topDonorOpeners.filter((opener) => outputOpenerSet.has(opener)).length;
+    if (topDonorOpeners.length > 0 && donorOpenerMatches === 0) {
+      issues.push("Не перенесён ни один устойчивый зачин донора.");
+    }
 
-  const lowerDonor = donorText.toLocaleLowerCase("ru-RU");
-  const lowerOutput = outputText.toLocaleLowerCase("ru-RU");
-  const donorConnectors = DONOR_CONNECTORS.filter((connector) => lowerDonor.includes(connector));
-  const sharedConnectors = donorConnectors.filter((connector) => lowerOutput.includes(connector));
-  if (donorConnectors.length > 0 && sharedConnectors.length === 0) {
-    issues.push("Не перенесена ни одна характерная связка-коннектор донора.");
+    const lowerDonor = donorText.toLocaleLowerCase("ru-RU");
+    const lowerOutput = outputText.toLocaleLowerCase("ru-RU");
+    donorConnectors = DONOR_CONNECTORS.filter((connector) => lowerDonor.includes(connector));
+    sharedConnectors = donorConnectors.filter((connector) => lowerOutput.includes(connector));
+    if (donorConnectors.length > 0 && sharedConnectors.length === 0) {
+      issues.push("Не перенесена ни одна характерная связка-коннектор донора.");
+    }
   }
 
   const sourceParagraphs = sourceText.trim().split(/\n{2,}/u).filter(Boolean);
