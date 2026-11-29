@@ -291,6 +291,9 @@ async function invoke(
       ...(task === "style-critique"
         ? { timeoutMs: 35_000, maxAttemptsPerModel: 1 }
         : {}),
+      ...(label?.includes("anti-copy-rewrite")
+        ? { timeoutMs: 30_000, maxAttemptsPerModel: 1 }
+        : {}),
       signal,
     });
     onTaskOutcome?.({
