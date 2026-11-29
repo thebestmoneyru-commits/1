@@ -395,25 +395,29 @@ export class StyleTransferService {
             const mandatoryPropositionsTotal = request.inventory.propositions.filter((prop) => prop.mandatory).length;
             const initial: CandidateEvaluationResult = {
               candidateId: candidate.candidateId,
-              disposition: "accepted",
-              admissible: true,
+              disposition: "needs-review",
+              admissible: false,
               donorBaselineId: request.donorBaseline.baselineId,
               semanticReport: {
-                passed: true,
+                // A skipped check is NOT a successful check.
+                passed: false,
                 sourceLength: request.sourceText.length,
                 outputLength: candidate.text.length,
                 anchorChecks: [],
                 propositionAssessments: [],
-                issues: [],
-                requiredAnchorsFound: requiredAnchorsTotal,
+                issues: ["Семантическая проверка не запускалась: активен режим без фильтрации. Сохранность смысла не подтверждена."],
+                requiredAnchorsFound: 0,
                 requiredAnchorsTotal,
-                mandatoryPropositionsPreserved: mandatoryPropositionsTotal,
+                mandatoryPropositionsPreserved: 0,
                 mandatoryPropositionsTotal,
                 verificationVersion: SEMANTIC_VERIFICATION_VERSION,
               },
               styleReport,
               rejectionReasons: [],
-              warnings: [...styleReport.warnings],
+              warnings: [
+                ...styleReport.warnings,
+                "Непроверенный черновик: семантические проверки пропущены и автоматическое принятие запрещено.",
+              ],
             };
             const diagnostics = buildAdvancedDiagnostics({
               steps: diagnosticSteps.map((item) => ({
@@ -490,7 +494,7 @@ export class StyleTransferService {
               {
                 stage: "final-decision",
                 status: "completed",
-                detail: "Кандидат принят без фильтрации.",
+                detail: "Черновик сохранён без фильтрации; автоматическое принятие запрещено, смысл не проверен.",
               },
             );
             syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
