@@ -158,6 +158,8 @@ export interface SelectionDiagnostics {
 
 export interface StyleTransferResponse {
   requestId: string;
+  /** Exact server build marker used to prove which branch version handled this run. */
+  buildId?: string;
   status: "accepted" | "needs-review" | "rejected" | "cancelled";
   selectedText?: string;
   selectedCandidateId?: string;
