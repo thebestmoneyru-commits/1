@@ -953,9 +953,15 @@ export function buildDnaDiagnostics40(input: DnaDiagnostics40Input): DnaDiagnost
     codeHint: "promptgpt-v2/application/styleTransferService.ts и server.ts (cooldown/timeout)",
   });
 
-  const timedSteps = steps.filter((s: (typeof steps)[number]) => typeof s.durationMs === "number" && s.durationMs > 0);
+  // Bottleneck analysis must include every attempted candidate, not only the
+  // selected one: a rejected first candidate may have consumed most of the run.
+  const timedSteps = candidates.flatMap((candidate) =>
+    (candidate.diagnosticSteps ?? [])
+      .filter((step) => typeof step.durationMs === "number" && step.durationMs > 0)
+      .map((step) => ({ ...step, candidateId: candidate.candidateId })),
+  );
   const slowestStep = [...timedSteps].sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))[0];
-  const stepTimeSum = timedSteps.reduce((acc: number, s: (typeof steps)[number]) => acc + (s.durationMs ?? 0), 0);
+  const stepTimeSum = timedSteps.reduce((acc, step) => acc + (step.durationMs ?? 0), 0);
   const slowestSharePct = slowestStep && stepTimeSum > 0 ? ((slowestStep.durationMs ?? 0) / stepTimeSum) * 100 : 0;
   const p34Status: DiagnosticParamStatus = !slowestStep ? "na" : slowestSharePct > 70 && (slowestStep.durationMs ?? 0) > 40_000 ? "warn" : "ok";
   pushParam({
@@ -964,11 +970,11 @@ export function buildDnaDiagnostics40(input: DnaDiagnostics40Input): DnaDiagnost
     name: "Узкий этап по времени (Bottleneck)",
     donorValue: "—",
     sourceValue: "—",
-    resultValue: slowestStep ? `${slowestStep.stage}: ${formatMs(slowestStep.durationMs)} (${slowestSharePct.toFixed(0)}%)` : "нет данных этапов",
+    resultValue: slowestStep ? `${slowestStep.stage} · ${slowestStep.candidateId}: ${formatMs(slowestStep.durationMs)} (${slowestSharePct.toFixed(0)}% учтённого времени этапов)` : "нет данных этапов",
     targetRule: "сбалансированное время этапов",
     status: p34Status,
     score: !slowestStep ? 0 : p34Status === "ok" ? 90 : 58,
-    diagnosis: slowestStep ? `Больше всего времени занял этап «${slowestStep.stage}».` : "Поэтапная телеметрия недоступна (стек v1 или без этапов).",
+    diagnosis: slowestStep ? `Самый долгий этап — «${slowestStep.stage}» у ${slowestStep.candidateId}. Учтены этапы всех кандидатов, включая отклонённые попытки.` : "Поэтапная телеметрия недоступна (стек v1 или без этапов).",
     codeHint: "promptgpt-v2/application/styleTransferService.ts и promptgpt-v2/application/createGeminiService.ts",
   });
 
