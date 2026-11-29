@@ -10,6 +10,7 @@ import type { RepairVerificationOptions } from "../repair/repairVerification";
 import type { LogicalRelationAssessment } from "../semantic/logicalRelationPreservation";
 
 export type TransferStage =
+  | "request-preparation"
   | "validating-input"
   | "generating-candidates"
   | "evaluating-candidates"
@@ -50,6 +51,10 @@ export interface StyleTransferRequest {
   verification?: Partial<RepairVerificationOptions>;
   /** Non-blocking warnings collected during request preparation (audits/repairs). */
   preparationWarnings?: readonly string[];
+  /** Time spent in server-side extraction, audits and donor profiling before execution. */
+  preparationDurationMs?: number;
+  /** Per-model timing for semantic extraction and preparation audits. */
+  preparationModelCalls?: ModelCallDiagnostic[];
   /** Global 'Режим без фильтрации': disables all semantic interpretation checks and semantic audits so errors in text never stop execution. */
   unfilteredMode?: boolean;
   /** Runs one compact recovery synthesis pass if all initial candidates fail with transient upstream errors. */
@@ -162,7 +167,12 @@ export interface StyleTransferResponse {
   requestedModel?: string;
   usedModel?: string;
   fallbackOccurred?: boolean;
+  /** Preparation + execution wall-clock time. */
   totalDurationMs?: number;
+  /** Time spent in request preparation before candidate generation. */
+  preparationDurationMs?: number;
+  /** Time spent inside the candidate transfer service. */
+  executionDurationMs?: number;
   usedPrompt?: string;
   stagePrompts?: StagePromptRecord[];
   /** Exact model-facing prompts and returned texts for each provider call. */
