@@ -69,6 +69,32 @@ export function runCandidateEvaluatorSelfTests(): { passed: number; names: strin
     "short donor acceptance must disclose reduced style confidence");
   names.push("short donor requires manual review and blocks automatic acceptance");
 
+  const limitedDonorText = Array.from({ length: 16 }, () =>
+    "Во-первых, автор последовательно рассматривает важные обстоятельства и показывает их значение для общего рассуждения, поскольку каждое положение связано с последующим объяснением и требует особого внимания."
+  ).join(" ");
+  const limitedDonorProfile = analyzeStyleDNA(limitedDonorText, {
+    minWordsForReliableProfile: 500,
+    minSentencesForReliableProfile: 25,
+  });
+  const limitedDonor = createDonorStyleBaseline(limitedDonorProfile, limitedDonorText);
+  assert(limitedDonor.ok && !!limitedDonor.baseline && limitedDonor.baseline.profile.status !== "sufficient",
+    "a 16-sentence donor below the 500-word threshold must remain limited");
+  const limitedDonorEvaluation = evaluateCandidate({
+    candidateId: "limited-donor",
+    sourceText: limitedDonorText,
+    outputText: limitedDonorText,
+    inventory: buildFactInventory(limitedDonorText),
+    propositionAssessments: [],
+    donorBaseline: limitedDonor.baseline!,
+    candidateProfile: analyzeStyleDNA(limitedDonorText, {
+      minWordsForReliableProfile: 500,
+      minSentencesForReliableProfile: 25,
+    }),
+  });
+  assert(limitedDonorEvaluation.disposition === "needs-review" && !limitedDonorEvaluation.admissible,
+    "a donor with 16 sentences and fewer than 500 words must never be auto-accepted");
+  names.push("limited donor corpus (16 sentences) cannot receive automatic acceptance");
+
   const sourceWithNumber = `В 1912 году. ${sourceText}`;
   const missingNumberOutput = sourceText;
   const semanticFailure = evaluateCandidate({
