@@ -117,7 +117,7 @@ export function evaluateCandidate(
   const formGate = donorStyleIsReliable
     ? evaluateStyleTransferQualityGate({
         sourceText: input.sourceText,
-        donorText: input.donorBaseline.donorText,
+        donorText: input.donorBaseline.donorText ?? "",
         outputText: input.outputText,
         styleIntensity: options.styleIntensity,
       })
