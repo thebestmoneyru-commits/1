@@ -75,7 +75,7 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
         throw error;
       }
     },
-  } as ModelRouter;
+  } as unknown as ModelRouter;
   const basePrepareRequest = createStyleTransferRequestPreparer(
     instrumentedRouter,
     options.routes,
