@@ -21,6 +21,7 @@ export interface RepairVerificationOptions {
   minimumStyleScore: number;
   minimumStyleConfidence: number;
   allowedStyleRegression: number;
+  styleIntensity?: number;
 }
 export interface RepairVerificationReport {
   passed: boolean;
@@ -35,6 +36,7 @@ const DEFAULT_OPTIONS: RepairVerificationOptions = {
   minimumStyleScore: 76,
   minimumStyleConfidence: 0.35,
   allowedStyleRegression: 1,
+  styleIntensity: 5,
 };
 
 function normalizeOptions(input: Partial<RepairVerificationOptions>): RepairVerificationOptions {
@@ -44,6 +46,7 @@ function normalizeOptions(input: Partial<RepairVerificationOptions>): RepairVeri
     minimumStyleScore: bounded(input.minimumStyleScore, DEFAULT_OPTIONS.minimumStyleScore, 0, 100),
     minimumStyleConfidence: bounded(input.minimumStyleConfidence, DEFAULT_OPTIONS.minimumStyleConfidence, 0, 1),
     allowedStyleRegression: bounded(input.allowedStyleRegression, DEFAULT_OPTIONS.allowedStyleRegression, 0, 10),
+    styleIntensity: bounded(input.styleIntensity, DEFAULT_OPTIONS.styleIntensity, 1, 5),
   };
 }
 
@@ -74,6 +77,7 @@ export function verifyRepairedCandidate(
     minimumStyleScore: options.minimumStyleScore,
     minimumStyleConfidence: options.minimumStyleConfidence,
     semanticPolicy: input.semanticPolicy,
+    styleIntensity: options.styleIntensity,
   };
   const before = evaluateCandidate({
     candidateId: `${input.candidateId}:before-repair`,
