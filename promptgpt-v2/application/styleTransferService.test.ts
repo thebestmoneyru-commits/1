@@ -120,7 +120,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       "the copied draft remains available for manual review but is not selected as accepted output");
     assert(result.modelCalls?.[0]?.prompt === "EXACT MODEL-FACING PROMPT", "diagnostics must preserve the exact model-facing prompt");
     assert(result.modelCalls?.[0]?.responseText === "EXACT PROVIDER RESPONSE", "diagnostics must preserve the provider response before post-processing");
-    assert(result.selectionDiagnostics?.decision !== "accepted" && !result.selectionDiagnostics.candidates[0]?.selected,
+    assert(Boolean(result.selectionDiagnostics) &&
+      result.selectionDiagnostics!.decision !== "accepted" &&
+      !result.selectionDiagnostics!.candidates[0]?.selected,
       "diagnostics must explain why a copied source draft was not accepted");
     assert(generationCalls === 1, "one candidate should cause one generation call");
     assert(criticCalls === 0, "an already accepted candidate should bypass critic and repair");
