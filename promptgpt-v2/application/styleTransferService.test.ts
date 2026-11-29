@@ -3,6 +3,7 @@ import { getLogicalRelationAuditKey } from "../semantic/semanticStructureAudit";
 import { analyzeStyleDNA } from "../style/styleDNAAnalyzer";
 import { createDonorStyleBaseline } from "../style/donorBaseline";
 import { buildCandidatePrompt } from "../style/candidateGenerator";
+import { stripLocalSourceTextFromCandidatePrompt } from "./routerAdapters";
 import { StyleTransferService } from "./styleTransferService";
 import type { StyleTransferRequest } from "./applicationTypes";
 
@@ -56,8 +57,11 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       styleIntensity: 5,
       maxDonorExamples: 4,
     });
-    assert(!prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON"),
-      "candidate-generation prompt must not include a separate complete-source template block");
+    assert(prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON") && prompt.includes(JSON.stringify(sourceText)),
+      "local prompt must retain the source payload for overlap measurement");
+    const providerPrompt = stripLocalSourceTextFromCandidatePrompt(prompt);
+    assert(!providerPrompt.includes(JSON.stringify(sourceText)),
+      "the full source payload must be stripped before the model provider receives the prompt");
     assert(prompt.includes("subjectPhrase") || prompt.includes("predicatePhrase") || prompt.includes("meaningPhrase"),
       "candidate-generation prompt must use grammar-preserving semantic fields rather than a separate source-text block");
     names.push("generator uses grammar-preserving semantic frames without exposing the full source template");
