@@ -5,6 +5,7 @@ import { evaluateSemanticPreservation } from "../semantic/semanticPreservation";
 import { fingerprintStyleSource } from "./styleDNAAnalyzer";
 import { scoreStyleDNA, type StyleScoreReport } from "./styleDNAScorer";
 import { verifyDonorStyleBaseline } from "./donorBaseline";
+import { evaluateStyleTransferQualityGate } from "./styleTransferQualityGate";
 import type { DonorStyleBaseline, StyleDNAProfile } from "./styleTypes";
 
 export type CandidateDisposition = "accepted" | "rejected" | "needs-review";
@@ -13,6 +14,7 @@ export interface CandidateEvaluatorOptions {
   minimumStyleScore: number;
   minimumStyleConfidence: number;
   semanticPolicy?: SemanticPolicy;
+  styleIntensity?: number;
 }
 
 export interface CandidateEvaluationInput {
@@ -49,7 +51,10 @@ function normalizeOptions(options: Partial<CandidateEvaluatorOptions>): Candidat
     minimumStyleConfidence: Number.isFinite(options.minimumStyleConfidence)
       ? Math.max(0, Math.min(1, options.minimumStyleConfidence!))
       : DEFAULT_OPTIONS.minimumStyleConfidence,
-    semanticPolicy: options.semanticPolicy,
+      semanticPolicy: options.semanticPolicy,
+    styleIntensity: Number.isFinite(options.styleIntensity)
+      ? Math.max(1, Math.min(5, Math.round(options.styleIntensity!)))
+      : 5,
   };
 }
 
@@ -109,7 +114,21 @@ export function evaluateCandidate(
       `Донорский образец имеет статус «${input.donorBaseline.profile.status}» (${input.donorBaseline.profile.corpus.words} слов, ${input.donorBaseline.profile.corpus.sentences} предложений); автоматическое подтверждение точности переноса невозможно.`,
     );
   }
-  const needsReview = !donorStyleIsReliable ||
+  const formGate = donorStyleIsReliable
+    ? evaluateStyleTransferQualityGate({
+        sourceText: input.sourceText,
+        donorText: input.donorBaseline.donorText,
+        outputText: input.outputText,
+        styleIntensity: options.styleIntensity,
+      })
+    : { passed: false, issues: [] as string[] };
+  if (donorStyleIsReliable && !formGate.passed) {
+    warnings.push(
+      "Ключевые показатели переноса формы не пройдены; результат оставлен для проверки: " +
+      formGate.issues.join(" "),
+    );
+  }
+  const needsReview = !donorStyleIsReliable || !formGate.passed ||
     styleReport.status === "insufficient-candidate" ||
     styleReport.status === "incompatible-profiles" ||
     (donorStyleIsReliable && (styleReport.status !== "scored" || styleReport.score === null ||
