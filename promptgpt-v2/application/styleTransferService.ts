@@ -736,6 +736,7 @@ export class StyleTransferService {
               minimumStyleScore,
               minimumStyleConfidence: request.minimumStyleConfidence,
               semanticPolicy: request.semanticPolicy,
+              styleIntensity: request.generation?.styleIntensity ?? 5,
             },
           );
           const styleScoringDurationMs = Math.max(0, this.now() - styleScoringStartedAt);
@@ -951,6 +952,7 @@ export class StyleTransferService {
                       minimumStyleScore,
                       minimumStyleConfidence: request.minimumStyleConfidence,
                       semanticPolicy: request.semanticPolicy,
+                      styleIntensity: request.generation?.styleIntensity ?? 5,
                     },
                   );
 
@@ -1253,6 +1255,7 @@ export class StyleTransferService {
                   ...request.verification,
                   minimumStyleScore,
                   minimumStyleConfidence: request.minimumStyleConfidence ?? request.verification?.minimumStyleConfidence,
+                  styleIntensity: request.generation?.styleIntensity ?? 5,
                 },
               },
             );
