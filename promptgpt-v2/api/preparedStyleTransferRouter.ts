@@ -84,7 +84,7 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
   const prepareRequest = async (input: Parameters<typeof basePrepareRequest>[0]) => {
     const startedAt = Date.now();
     const calls: ModelCallDiagnostic[] = [];
-    callsBySignal.set(input.signal, calls);
+    if (input.signal) callsBySignal.set(input.signal, calls);
     try {
       const prepared = await basePrepareRequest(input);
       return {
@@ -93,7 +93,7 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
         preparationModelCalls: calls.map((call, index) => ({ ...call, sequence: index + 1 })),
       };
     } finally {
-      callsBySignal.delete(input.signal);
+      if (input.signal) callsBySignal.delete(input.signal);
     }
   };
   return createStyleTransferApiRouter({
