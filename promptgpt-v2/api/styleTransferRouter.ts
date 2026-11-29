@@ -38,6 +38,8 @@ export type StyleTransferRequestPreparer = (
 export interface StyleTransferApiOptions {
   service: StyleTransferService;
   prepareRequest: StyleTransferRequestPreparer;
+  /** Server build marker copied into every successful diagnostic report. */
+  buildId?: string;
   /** Authentication/authorization is mandatory and supplied by the host app. */
   authenticate: RequestHandler;
   /** Host-supplied rate limiter; use a shared store in multi-instance deployments. */
@@ -285,6 +287,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           record.completedAt = finishedAt;
           record.result = {
             ...result,
+            ...(options.buildId ? { buildId: options.buildId } : {}),
             // The UI timer starts when the job is submitted, so report the same
             // end-to-end wall time (preparation + execution), not execution alone.
             totalDurationMs: Math.max(0, finishedAt - record.startedAt),
@@ -431,6 +434,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             : result.status === "cancelled" ? 408 : 422;
           return res.status(status).json({
             ...result,
+            ...(options.buildId ? { buildId: options.buildId } : {}),
             totalDurationMs: Math.max(0, Date.now() - requestStartedAt),
             executionDurationMs: result.executionDurationMs ?? result.totalDurationMs,
             preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
