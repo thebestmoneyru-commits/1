@@ -14,11 +14,15 @@ function corpus(): string {
 
 export async function runCriticRepairPipelineSelfTests(): Promise<{ passed: number; names: string[] }> {
   const names: string[] = [];
-  const sourceText = corpus();
-  const donorProfile = analyzeStyleDNA(sourceText, {
+  const sourceText = Array.from({ length: 24 }, () =>
+    "Священнослужитель посетил общину и внимательно выслушал людей. После встречи он записал важные обстоятельства."
+  ).join("\n\n") + " В 1912 году произошло событие.";
+  const candidateText = corpus() + " В 1912 году произошло событие.";
+  const donorText = corpus();
+  const donorProfile = analyzeStyleDNA(donorText, {
     minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10,
   });
-  const created = createDonorStyleBaseline(donorProfile);
+  const created = createDonorStyleBaseline(donorProfile, donorText);
   assert(created.ok && !!created.baseline, "baseline fixture is created");
   const baseline = created.baseline!;
   let semanticCalls = 0;
@@ -27,7 +31,7 @@ export async function runCriticRepairPipelineSelfTests(): Promise<{ passed: numb
   const result = await runCriticRepairPipeline({
     candidateId: "pipeline-noop",
     sourceText,
-    candidateText: sourceText,
+    candidateText,
     inventory: buildFactInventory(sourceText),
     donorBaseline: baseline,
     criticAdapter: {
@@ -58,7 +62,7 @@ export async function runCriticRepairPipelineSelfTests(): Promise<{ passed: numb
   });
 
   assert(result.verificationCompleted, "post-repair verification execution is recorded independently of its verdict");
-  assert(result.completed && result.finalText === sourceText, "approved candidate completes without text mutation");
+  assert(result.completed && result.finalText === candidateText, "approved donor-style candidate completes without unnecessary text mutation");
   assert(!result.repairResult.applied && repairCalls === 0, "critic-approved candidate bypasses repair model");
   assert(semanticCalls === 1, "unchanged text reuses its already completed semantic verification");
   assert(result.verification.passed, "final verification is mandatory for pipeline completion");
