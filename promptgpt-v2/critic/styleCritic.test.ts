@@ -283,7 +283,7 @@ export async function runStyleCriticSelfTests(): Promise<{ passed: number; names
   });
   assert(
     roughnessPrompt.includes("цель — не литературная гладкость") &&
-      roughnessPrompt.includes("тяжеловесность") &&
+      roughnessPrompt.includes("тяжеловесност") &&
       roughnessPrompt.includes("не улучшай его"),
     "critic prompt must prioritize donor-specific roughness over generic literary polish",
   );
