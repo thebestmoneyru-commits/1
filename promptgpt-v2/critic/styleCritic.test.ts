@@ -274,5 +274,45 @@ export async function runStyleCriticSelfTests(): Promise<{ passed: number; names
   );
   names.push("typographic equivalence span anchoring");
 
+
+  const roughnessPrompt = buildStyleCriticPrompt({
+    sourceText,
+    candidateText: "В таком устройстве усматривается единственно возможный вектор.",
+    inventory,
+    donorBaseline: baseline,
+  });
+  assert(
+    roughnessPrompt.includes("цель — не литературная гладкость") &&
+      roughnessPrompt.includes("тяжеловесност") &&
+      roughnessPrompt.includes("не улучшай его"),
+    "critic prompt must prioritize donor-specific roughness over generic literary polish",
+  );
+  names.push("donor-specific authorial roughness takes priority over literary polish");
+
+  const lowNaturalness = await runStyleCritic({
+    sourceText,
+    candidateText,
+    inventory,
+    donorBaseline: baseline,
+    adapter: {
+      async review() {
+        return JSON.stringify({
+          styleFidelityScore: 84,
+          naturalnessScore: 20,
+          issues: [],
+        });
+      },
+    },
+  });
+  assert(
+    lowNaturalness.passed,
+    "a low diagnostic naturalness score must not block a candidate that meets donor-style fidelity and has no grounded repair issues",
+  );
+  assert(
+    lowNaturalness.warnings.some((warning) => warning.includes("авторская шероховатость")),
+    "low naturalness must remain visible as a diagnostic warning",
+  );
+  names.push("naturalness remains diagnostic and does not override donor-style fidelity");
+
   return { passed: names.length, names };
 }

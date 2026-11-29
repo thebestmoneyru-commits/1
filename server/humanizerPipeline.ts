@@ -192,6 +192,8 @@ export interface DonorDNAProfile {
   sampleCadence: number[];
   exemplars: string[];
   authorialDeviations?: AuthorialDeviationProfile;
+  // Фразы из списка AI-клише, реально встречающиеся у донора: их нельзя автоматически штрафовать.
+  donorObservedCliches?: string[];
   // DNA v3: Deep morphosyntax, multi-bin cadence & anti-leakage
   lengthHistogramPct: [number, number, number, number, number]; // [1-5, 6-10, 11-16, 17-24, 25+]
   cadenceDeltaMean: number;
@@ -205,6 +207,15 @@ export interface DonorDNAProfile {
   donorTopicTerms: string[];
 }
 
+export interface DonorAuthorialAnomaly {
+  category: string;
+  observedForms: string[];
+  count: number;
+  per300Words: number;
+  confidence: number;
+  transferRule: string;
+}
+
 export interface DonorStyleBlueprint {
   voiceAndPerson: string;
   lexicalRegister: string;
@@ -213,6 +224,8 @@ export interface DonorStyleBlueprint {
   rhythmNotes: string;
   avoidFeatures: string[];
   structuralTemplates: string[];
+  // Реальные отклонения донора — отдельный слой ДНК, а не список дефектов результата.
+  authorialAnomalies?: DonorAuthorialAnomaly[];
 }
 
 export interface FactInventory {
@@ -291,7 +304,43 @@ export interface DiagnosticIssue {
   message: string;
 }
 
+export interface AuthorialDnaMatchItem {
+  kind: AuthorialDeviationKind;
+  donorPer300Words: number;
+  resultPer300Words: number;
+  donorCount: number;
+  resultCount: number;
+  expectedCountInResult: number;
+  matchPct: number;
+  status: 'matched' | 'underrepresented' | 'not_expected_in_short_text';
+}
+
+export interface AuthorialDnaMatchReport {
+  donorWords: number;
+  resultWords: number;
+  items: AuthorialDnaMatchItem[];
+  averageMatchPct: number | null;
+}
+
+export interface DonorAnomalyMatchItem {
+  category: string;
+  donorPer300Words: number;
+  resultPer300Words: number;
+  donorCount: number;
+  resultCount: number;
+  expectedCountInResult: number;
+  matchPct: number;
+  status: 'matched' | 'underrepresented' | 'overrepresented' | 'not_expected_in_short_text';
+}
+
+export interface DonorAnomalyMatchReport {
+  items: DonorAnomalyMatchItem[];
+  averageMatchPct: number | null;
+}
+
 export interface DiagnosticReport {
+  authorialDnaMatch: AuthorialDnaMatchReport;
+  donorAnomalyMatch: DonorAnomalyMatchReport | null;
   sentenceCount: number;
   paragraphCount: number;
   avgLen: number;
@@ -1085,6 +1134,7 @@ export function extractDonorDNAProfile(donorText: string): DonorDNAProfile {
     sampleCadence,
     exemplars,
     authorialDeviations,
+    donorObservedCliches: EXTENDED_AI_CLICHES.filter((phrase) => lower.includes(phrase)),
     lengthHistogramPct,
     cadenceDeltaMean,
     nominalizationPer100: morpho.nominalizationPer100,
@@ -1200,6 +1250,17 @@ export function formatDonorProfileBlock(
     if (blueprint.avoidFeatures.length > 0) {
       lines.push(`• Чего этот автор обычно избегает: ${blueprint.avoidFeatures.join(' | ')}`);
     }
+
+    const anomalies = blueprint.authorialAnomalies ?? [];
+    lines.push('[ОБЯЗАТЕЛЬНЫЙ ПЕРЕНОС ОТКЛОНЕНИЙ И ОШИБОК ДОНОРА]');
+    if (anomalies.length > 0) {
+      for (const anomaly of anomalies) {
+        lines.push(`• ${anomaly.category}: ${anomaly.count} случаев; ${anomaly.per300Words} на 300 слов; уверенность ${anomaly.confidence}. Примеры без исправления: ${anomaly.observedForms.slice(0, 3).map((x) => `«${x}»`).join(' | ')}. Перенос: ${anomaly.transferRule}`);
+      }
+      lines.push('Не исправляй эти формы и не считай их дефектами: воспроизводи соответствующую особенность с сопоставимой частотой на 300 слов. Не копируй содержание донора.');
+    } else {
+      lines.push('В качественном реестре нет подтверждённых отдельных ошибок. Не выдумывай их, но и не нормализуй выявленные выше повторяющиеся авторские особенности.');
+    }
   }
 
   return lines.join('\n');
@@ -1260,7 +1321,8 @@ export function buildEnginePromptSections(options: {
 2. ИСТОЧНИК ФОРМЫ (КАК): ориентируйся на синтаксис, порядок слов, живые глаголы, парцелляцию, ритм фраз и пунктуацию Текста 1.
 3. ГРАНИЦЫ СОДЕРЖАНИЯ: не переноси в результат факты, персонажей, цитаты или предметные слова Текста 1.
 4. АНТИ-СТЕРИЛЬНОСТЬ: не пиши слишком «глянцево» и академически гладко — воспроизводи естественную шероховатость, инверсии и живые оговорки, свойственные донору (это защищает от GECScore и ReMoDetect).
-5. СОХРАНЕНИЕ ПОЧЕРКА: не вычищай намеренные повторы, тяжеловесные периоды или короткие фразы донора, если они уместны в новом содержании.`);
+5. СОХРАНЕНИЕ ПОЧЕРКА: не вычищай намеренные повторы, тяжеловесные периоды или короткие фразы донора, если они уместны в новом содержании.
+6. ОШИБКИ И ОТКЛОНЕНИЯ ДОНОРА: если в реестре ДНК зафиксированы реальные орфографические, грамматические, пунктуационные или иные отклонения, не исправляй их по нормам нейтральной грамотности; переноси пропорционально частоте донора. Не добавляй ошибок, которых в доноре нет.`);
   } else {
     sections.push(
       `РОЛЬ: НАУЧНЫЙ РЕДАКТОР И СТИЛИСТ. Твоя задача — сделать изложение живым, естественным, точным по фактам и избавить его от отглагольной и шаблонной ИИ-гладкости.`
@@ -1283,7 +1345,7 @@ ${promptStrategy ? `- Особые указания: ${promptStrategy}` : ''}`);
 
   if (flags.basic) {
     ruleList.push(
-      `ИЗБЕГАНИЕ МАШИННЫХ ШТАМПОВ: не используй без необходимости обороты «в рамках», «следует отметить», «необходимо подчеркнуть», «играет ключевую роль», «является неотъемлемой частью», «зачастую порождает», «возводится в ранг», «краеугольный камень», «гобелен», «многогранный», «свидетельствует о том». Если подобный оборот необходим по смыслу или является цитатой, не искажай содержание ради его удаления.`
+      `ИЗБЕГАНИЕ МАШИННЫХ ШТАМПОВ: не используй без необходимости обороты «в рамках», «следует отметить», «необходимо подчеркнуть», «играет ключевую роль», «является неотъемлемой частью», «зачастую порождает», «возводится в ранг», «краеугольный камень», «гобелен», «многогранный», «свидетельствует о том». Если подобный оборот необходим по смыслу или является цитатой, не искажай содержание ради его удаления. Если оборот встречается в доноре, не запрещай его: учитывай его частоту как часть почерка автора.`
     );
   }
 
@@ -1361,6 +1423,22 @@ ${promptStrategy ? `- Особые указания: ${promptStrategy}` : ''}`);
 export const BLUEPRINT_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
+    authorialAnomalies: {
+      type: Type.ARRAY,
+      description: 'Реестр наблюдаемых авторских отклонений и ошибок донора. Это не список того, что надо исправить.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          category: { type: Type.STRING, description: 'Тип: орфография, грамматика, пунктуация, повтор, синтаксис, оформление или иное.' },
+          observedForms: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Точные примеры из донора без исправления.' },
+          count: { type: Type.INTEGER, description: 'Число подтверждённых случаев в доноре.' },
+          per300Words: { type: Type.NUMBER, description: 'Частота на 300 слов.' },
+          confidence: { type: Type.NUMBER, description: 'Уверенность, что это реальная особенность образца, 0..1.' },
+          transferRule: { type: Type.STRING, description: 'Как воспроизводить особенность пропорционально, не меняя смысл целевого текста.' },
+        },
+        required: ['category', 'observedForms', 'count', 'per300Words', 'confidence', 'transferRule'],
+      },
+    },
     voiceAndPerson: {
       type: Type.STRING,
       description: 'От какого лица ведется речь, позиция автора, соотношение актива и пассива.',
@@ -1394,6 +1472,7 @@ export const BLUEPRINT_RESPONSE_SCHEMA = {
     },
   },
   required: [
+    'authorialAnomalies',
     'voiceAndPerson',
     'lexicalRegister',
     'syntaxHabits',
@@ -1409,8 +1488,8 @@ export function buildDonorBlueprintPrompt(
 ): { systemInstruction: string; contents: string } {
   return {
     systemInstruction:
-      'Ты — профессор-стилист и лингвист-текстолог. Проанализируй образец автора и извлеки структурный чертёж его манеры письма без пересказа сюжета и фактов. Особое внимание удели повторяющимся особенностям: необычным конструкциям, характерным повторам, синтаксическим отклонениям, пунктуации и ритму. Не объявляй их ошибками только потому, что они отличаются от нейтральной нормы.',
-    contents: `ТЕКСТ-ДОНОР:\n${donorText}\n\nИзвлеки точный стилевой чертёж автора в формате JSON.`,
+      'Ты — профессор-стилист и лингвист-текстолог. Извлеки полный структурный чертёж манеры письма. ОБЯЗАТЕЛЬНО отдельно зафиксируй authorialAnomalies: реальные наблюдаемые орфографические, грамматические, пунктуационные, синтаксические отклонения, нестандартные повторы и особенности оформления. Не исправляй примеры и не подменяй их нормативными вариантами. Для каждого укажи точные формы, число случаев, частоту на 300 слов, уверенность и правило пропорционального переноса. Различай повторяющуюся особенность и единичную вероятную опечатку; единичный случай тоже зафиксируй, но не объявляй устойчивым почерком без оснований. Не переноси тему и факты донора.',
+    contents: `ТЕКСТ-ДОНОР:\n${donorText}\n\nИзвлеки точный стилевой чертёж автора в формате JSON. Поле authorialAnomalies обязательно: если отклонений не обнаружено, верни пустой массив.`,
   };
 }
 
@@ -1548,7 +1627,8 @@ function hasProtectedAuthorialPattern(
 export function diagnoseTextDefects(
   text: string,
   donorProfile?: DonorDNAProfile,
-  sourceText?: string
+  sourceText?: string,
+  blueprint?: DonorStyleBlueprint | null
 ): DiagnosticReport {
   const paragraphs = text
     .split(/\n{2,}/)
@@ -1556,6 +1636,76 @@ export function diagnoseTextDefects(
     .filter(Boolean);
 
   const sentences = splitSentences(text);
+  const resultAuthorialProfile = extractAuthorialDeviationProfile(text);
+  const donorAuthorialSignals = donorProfile?.authorialDeviations?.signals ?? [];
+  const resultWordCount = Math.max(1, getSentenceWords(text).length);
+  const authorialDnaItems: AuthorialDnaMatchItem[] = donorAuthorialSignals.map((donorSignal) => {
+    const resultSignal = resultAuthorialProfile.signals.find((signal) => signal.kind === donorSignal.kind);
+    const resultCount = resultSignal?.count ?? 0;
+    const resultPer300Words = Number(((resultCount / resultWordCount) * 300).toFixed(2));
+    const expectedCountInResult = Number(((donorSignal.per300Words / 300) * resultWordCount).toFixed(2));
+    const tooShortForReliablePresence = expectedCountInResult < 0.5;
+    const denominator = Math.max(0.2, donorSignal.per300Words);
+    const matchPct = Math.max(0, Math.min(100, Math.round(100 - (Math.abs(resultPer300Words - donorSignal.per300Words) / denominator) * 100)));
+    return {
+      kind: donorSignal.kind,
+      donorPer300Words: donorSignal.per300Words,
+      resultPer300Words,
+      donorCount: donorSignal.count,
+      resultCount,
+      expectedCountInResult,
+      matchPct,
+      status: (tooShortForReliablePresence
+        ? 'not_expected_in_short_text'
+        : matchPct >= 70 ? 'matched' : 'underrepresented') as AuthorialDnaMatchItem['status'],
+    };
+  });
+  const authorialDnaMatch: AuthorialDnaMatchReport = {
+    donorWords: donorProfile?.authorialDeviations?.totalWords ?? 0,
+    resultWords: resultWordCount,
+    items: authorialDnaItems,
+    averageMatchPct: authorialDnaItems.filter((item) => item.status !== 'not_expected_in_short_text').length > 0
+      ? Math.round(authorialDnaItems.filter((item) => item.status !== 'not_expected_in_short_text').reduce((sum, item) => sum + item.matchPct, 0) / authorialDnaItems.filter((item) => item.status !== 'not_expected_in_short_text').length)
+      : null,
+  };
+  const anomalyWordCount = Math.max(1, getSentenceWords(text).length);
+  const normalizedAnomalyText = text.toLowerCase().replace(/ё/g, 'е');
+  const donorAnomalyItems: DonorAnomalyMatchItem[] = (blueprint?.authorialAnomalies ?? []).map((anomaly) => {
+    const forms = Array.from(new Set(anomaly.observedForms.map((form) => form.trim().toLowerCase().replace(/ё/g, 'е')).filter(Boolean)));
+    let resultCount = 0;
+    for (const form of forms) {
+      resultCount += Math.max(0, normalizedAnomalyText.split(form).length - 1);
+    }
+    const resultPer300Words = Number(((resultCount / anomalyWordCount) * 300).toFixed(2));
+    const expectedCountInResult = Number(((anomaly.per300Words / 300) * anomalyWordCount).toFixed(2));
+    const tooShort = expectedCountInResult < 0.5;
+    const denominator = Math.max(0.2, anomaly.per300Words);
+    const matchPct = Math.max(0, Math.min(100, Math.round(100 - (Math.abs(resultPer300Words - anomaly.per300Words) / denominator) * 100)));
+    return {
+      category: anomaly.category,
+      donorPer300Words: anomaly.per300Words,
+      resultPer300Words,
+      donorCount: anomaly.count,
+      resultCount,
+      expectedCountInResult,
+      matchPct,
+      status: (tooShort
+        ? 'not_expected_in_short_text'
+        : resultPer300Words < anomaly.per300Words * 0.5
+          ? 'underrepresented'
+          : resultPer300Words > anomaly.per300Words * 1.5
+            ? 'overrepresented'
+            : 'matched') as DonorAnomalyMatchItem['status'],
+    };
+  });
+  const donorAnomalyMatch: DonorAnomalyMatchReport | null = blueprint?.authorialAnomalies
+    ? {
+        items: donorAnomalyItems,
+        averageMatchPct: donorAnomalyItems.filter((item) => item.status !== 'not_expected_in_short_text').length > 0
+          ? Math.round(donorAnomalyItems.filter((item) => item.status !== 'not_expected_in_short_text').reduce((sum, item) => sum + item.matchPct, 0) / donorAnomalyItems.filter((item) => item.status !== 'not_expected_in_short_text').length)
+          : null,
+      }
+    : null;
   const lengths = sentences.map((s) => getSentenceWords(s).length);
   const totalWords = lengths.reduce((a, b) => a + b, 0) || 1;
   const avgLen = Number((totalWords / (lengths.length || 1)).toFixed(1));
@@ -1586,7 +1736,10 @@ export function diagnoseTextDefects(
 
   const issues: DiagnosticIssue[] = [];
   const lowerFull = text.toLowerCase();
-  const foundCliches = EXTENDED_AI_CLICHES.filter((c) => lowerFull.includes(c));
+  const donorCliches = new Set(donorProfile?.donorObservedCliches ?? []);
+  const foundCliches = EXTENDED_AI_CLICHES.filter(
+    (c) => lowerFull.includes(c) && !donorCliches.has(c)
+  );
 
   const copulaSentences: number[] = [];
   let triadCount = 0;
@@ -1598,7 +1751,9 @@ export function diagnoseTextDefects(
     const sId = idx + 1;
 
     // 1. Машинные клише.
-    const sCliches = EXTENDED_AI_CLICHES.filter((c) => ls.includes(c));
+    const sCliches = EXTENDED_AI_CLICHES.filter(
+      (c) => ls.includes(c) && !donorCliches.has(c)
+    );
 
     if (sCliches.length > 0) {
       issues.push({
@@ -2072,6 +2227,8 @@ export function diagnoseTextDefects(
     .slice(0, 12);
 
   return {
+    authorialDnaMatch,
+    donorAnomalyMatch,
     sentenceCount: sentences.length,
     paragraphCount: paragraphs.length,
     avgLen,
@@ -2164,15 +2321,33 @@ export function applySentencePatches(
 }
 
 function buildAuthorialProtectionReminder(
-  donorProfile?: DonorDNAProfile
+  donorProfile?: DonorDNAProfile,
+  blueprint?: DonorStyleBlueprint | null
 ): string {
+  const anomalyRegister = blueprint?.authorialAnomalies ?? [];
+  const anomalyBlock = anomalyRegister.length > 0
+    ? `
+РЕЕСТР ОТКЛОНЕНИЙ И ОШИБОК ИЗ ДОНОРА — ЧАСТЬ ПЕРЕНОСИМОЙ ДНК:
+${anomalyRegister.map((item) =>
+  `• ${item.category}: ${item.count} случаев; ${item.per300Words} на 300 слов; уверенность ${item.confidence}. Примеры: ${item.observedForms.slice(0, 3).map((x) => `«${x}»`).join(' | ')}. Правило: ${item.transferRule}`
+).join('\n')}
+- Не исправляй и не нормализуй эти формы только потому, что они расходятся с нейтральной нормой.
+- Переноси их с сопоставимой частотой на 300 слов, а не механически копируй примеры.
+- В коротком результате учитывай ожидаемую частоту: не требуй появления каждого единичного случая.
+- Не выдумывай новые разновидности ошибок, которых нет в доноре.`
+    : `
+РЕЕСТР ОТКЛОНЕНИЙ ДОНОРА:
+- Качественный анализ не выявил подтверждённых дополнительных ошибок для отдельного переноса.
+- Не выдумывай ошибки ради имитации почерка; сохраняй остальные обнаруженные особенности.`;
+
   if (!donorProfile?.authorialDeviations) {
     return `
 ЗАЩИТА АВТОРСКОГО ПОЧЕРКА:
 - Не исправляй необычную грамматику только потому, что она отличается от нейтральной нормы.
 - Не удаляй намеренные повторы, тяжеловесные конструкции, короткие фразы и нестандартные зачины автоматически.
 - Если неясно, является ли конструкция ошибкой или особенностью автора, предпочитай сохранение исходного варианта.
-- Исправляй только очевидные случайные ошибки, которые не выглядят частью авторской манеры.`;
+- Исправляй только очевидные случайные ошибки, которые не подтверждаются донорским образцом.
+${anomalyBlock}`;
   }
 
   const profile = donorProfile.authorialDeviations;
@@ -2204,7 +2379,8 @@ ${signals || 'В образце не обнаружено достаточно �
 - Не заменяй авторские повторы случайными синонимами.
 - Не перестраивай тяжеловесные конструкции, если они передают характерную манеру донора.
 - Не добавляй подобные особенности искусственно: переноси их только там, где они органичны.
-- При сомнении сохраняй конструкцию, а не нормализуй её.`;
+- При сомнении сохраняй конструкцию, а не нормализуй её.
+${anomalyBlock}`;
 }
 
 export function extractLastSentences(text: string, count = 2): string {
@@ -2257,7 +2433,7 @@ ${blueprint ? `• Синтаксис: ${blueprint.syntaxHabits.slice(0, 3).join
 ${donorProfile.exemplars[0] ? `• Ориентир интонации: «${donorProfile.exemplars[0]}»` : ''}`
     : '';
 
-  const authorialProtection = buildAuthorialProtectionReminder(donorProfile);
+  const authorialProtection = buildAuthorialProtectionReminder(donorProfile, blueprint);
 
   const systemInstruction = `Ты — точный стилистический редактор.
 Тебе даны нумерованные предложения [N], контекстные окна [N-1 / N / N+1] и список замечаний.
@@ -2331,7 +2507,7 @@ ${blueprint ? `- Привычки синтаксиса: ${blueprint.syntaxHabits
 ${donorProfile.exemplars.length > 0 ? `- Живой эталон тона донора (не копируй тему): «${donorProfile.exemplars[0]}»` : ''}`
     : '';
 
-  const authorialProtection = buildAuthorialProtectionReminder(donorProfile);
+  const authorialProtection = buildAuthorialProtectionReminder(donorProfile, blueprint);
 
   const systemInstruction = `Ты — внимательный филологический редактор и стилист.
 Твоя задача — улучшить текст, устранив только реальные дефекты, сохранив факты, смысл и индивидуальный голос автора.${donorGuidance}
@@ -2415,7 +2591,7 @@ export function buildStyleCriticPrompt(
 ): { systemInstruction: string; contents: string } {
   const { numberedText } = numberSentencesWithParagraphs(candidateText);
 
-  const authorialProtection = buildAuthorialProtectionReminder(donorProfile);
+  const authorialProtection = buildAuthorialProtectionReminder(donorProfile, blueprint);
 
   return {
     systemInstruction: `Ты — независимый критик-стилист.
@@ -2427,6 +2603,7 @@ export function buildStyleCriticPrompt(
 3. Где случайно просочились тема или словарь Текста 1.
 4. Какие конкретные предложения звучат шаблонно, искусственно или не похожи на донора.
 5. Не были ли устранены характерные особенности донора ради нейтральной грамматической нормы.
+6. Совпадает ли частота зафиксированных авторских отклонений и ошибок в кандидате с частотой у донора (на 300 слов); не исправлены ли они и не добавлены ли новые.
 
 ${authorialProtection}
 
@@ -2434,6 +2611,7 @@ ${authorialProtection}
 - Не считай каждую триаду, цепочку родительных падежей, связку «является», повтор или короткое предложение дефектом.
 - Не требуй искусственного разнообразия конструкций.
 - Не предлагай исправления только ради изменения статистических показателей.
+- Если конструкция или ошибка указана в реестре authorialAnomalies, не считай её дефектом кандидата: проверь пропорциональность воспроизведения.
 - Если конструкция соответствует донору и уместна по смыслу, оценивай её как допустимую.
 - Замечания должны быть конкретными и привязанными к определённым предложениям.
 - Не предлагай переписывать текст целиком, если достаточно точечной правки.

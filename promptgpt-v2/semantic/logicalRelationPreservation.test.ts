@@ -25,6 +25,7 @@ const propositions: Proposition[] = [
 const key = getLogicalRelationAuditKey(relation);
 const clean = [{
   relationKey: key, status: "preserved", outputEvidence: ["поэтому"],
+  fromEvidence: "Дождь пошёл", toEvidence: "путники укрылись",
   rationale: "Причина и следствие сохранены.", confidence: 0.96,
 }];
 
@@ -61,6 +62,29 @@ export function runLogicalRelationPreservationSelfTests(): { passed: number; nam
   }]);
   assert(!lowConfidence.passed, "low-confidence relation preservation must fail");
   names.push("reject low-confidence relation preservation");
+
+  const reversedByBecause = validateLogicalRelationAssessments(
+    "Дождь пошёл, поскольку путники укрылись в храме.",
+    propositions,
+    [{
+      ...clean[0],
+      outputEvidence: ["поскольку"],
+      fromEvidence: "Дождь пошёл",
+      toEvidence: "путники укрылись",
+    }],
+  );
+  assert(!reversedByBecause.passed,
+    "a cause-before-effect source relation must not pass when the effect is presented as the because-clause cause");
+  names.push("reject reversed causal direction despite a model-preserved label");
+
+  const unrelatedCue = validateLogicalRelationAssessments(
+    "Дождь пошёл, поэтому путники укрылись в храме. Поскольку ветер усилился, окна закрыли.",
+    propositions,
+    clean,
+  );
+  assert(unrelatedCue.passed,
+    "a causal marker in an unrelated sentence must not alter the assessment of this relation");
+  names.push("ignore unrelated causal markers outside grounded relation endpoints");
 
   return { passed: names.length, names };
 }

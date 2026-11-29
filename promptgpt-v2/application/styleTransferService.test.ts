@@ -2,6 +2,8 @@ import { buildSemanticInventory } from "../semantic/buildInventory";
 import { getLogicalRelationAuditKey } from "../semantic/semanticStructureAudit";
 import { analyzeStyleDNA } from "../style/styleDNAAnalyzer";
 import { createDonorStyleBaseline } from "../style/donorBaseline";
+import { buildCandidatePrompt } from "../style/candidateGenerator";
+import { stripLocalSourceTextFromCandidatePrompt } from "./routerAdapters";
 import { StyleTransferService } from "./styleTransferService";
 import type { StyleTransferRequest } from "./applicationTypes";
 
@@ -35,6 +37,35 @@ function fixture() {
 
 export async function runStyleTransferServiceSelfTests(): Promise<{ passed: number; names: string[] }> {
   const names: string[] = [];
+
+  {
+    const { sourceText, request } = fixture();
+    const separateDonorText = Array.from({ length: 24 }, (_, index) =>
+      `Во-первых, рассуждение ${index + 1} требует ясного основания; однако вывод сохраняет сдержанность.`
+    ).join("\n");
+    const separateDonorProfile = analyzeStyleDNA(separateDonorText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const separateDonor = createDonorStyleBaseline(separateDonorProfile, separateDonorText);
+    assert(separateDonor.ok && !!separateDonor.baseline, "separate donor baseline fixture must be created");
+    const prompt = buildCandidatePrompt({
+      sourceText,
+      inventory: request.inventory,
+      donorBaseline: separateDonor.baseline!,
+      candidateIndex: 0,
+      styleIntensity: 5,
+      maxDonorExamples: 4,
+    });
+    assert(prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON") && prompt.includes(JSON.stringify(sourceText)),
+      "local prompt must retain the source payload for overlap measurement");
+    const providerPrompt = stripLocalSourceTextFromCandidatePrompt(prompt);
+    assert(!providerPrompt.includes(JSON.stringify(sourceText)),
+      "the full source payload must be stripped before the model provider receives the prompt");
+    assert(prompt.includes("subjectPhrase") || prompt.includes("predicatePhrase") || prompt.includes("meaningPhrase"),
+      "candidate-generation prompt must use grammar-preserving semantic fields rather than a separate source-text block");
+    names.push("generator uses grammar-preserving semantic frames without exposing the full source template");
+  }
 
   {
     const { sourceText, request } = fixture();
@@ -84,18 +115,31 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       },
     });
     const result = await service.execute(request);
-    assert(result.status === "accepted", "an identical, semantically valid candidate should be accepted");
-    assert(result.selectedText === sourceText, "the selected text must be the generated candidate");
+    assert(result.status === "needs-review", "an identical source copy must not be automatically accepted as style transfer");
+    assert(!result.selectedText && result.bestAvailableText === sourceText,
+      "the copied draft remains available for manual review but is not selected as accepted output");
     assert(result.modelCalls?.[0]?.prompt === "EXACT MODEL-FACING PROMPT", "diagnostics must preserve the exact model-facing prompt");
     assert(result.modelCalls?.[0]?.responseText === "EXACT PROVIDER RESPONSE", "diagnostics must preserve the provider response before post-processing");
-    assert(result.selectionDiagnostics?.decision === "accepted" && result.selectionDiagnostics.candidates[0]?.selected,
-      "diagnostics must explain the selected candidate and final decision");
+    assert(Boolean(result.selectionDiagnostics) &&
+      result.selectionDiagnostics!.decision !== "accepted" &&
+      !result.selectionDiagnostics!.candidates[0]?.selected,
+      "diagnostics must explain why a copied source draft was not accepted");
     assert(generationCalls === 1, "one candidate should cause one generation call");
     assert(criticCalls === 0, "an already accepted candidate should bypass critic and repair");
     assert(result.trace.some((event) => event.stage === "completed"), "successful execution should be traced");
     assert(result.dnaDiagnostics40?.totalParameters === 40, "successful transfer must expose the complete 40-point Style DNA report");
     assert(result.dnaDiagnostics40?.parameters.length === 40, "40-point diagnostics must contain all sequential parameters");
     assert((result.dnaDiagnostics40?.profileQuality.donor.words ?? 0) > 0, "40-point diagnostics must analyze the original donor corpus");
+    const advancedAudit = result.candidates[0]?.diagnostics as { summary?: { totalSteps?: number; skippedSteps?: number }; steps?: Array<{ step?: string; status?: string }> } | undefined;
+    assert(
+      (advancedAudit?.summary?.totalSteps ?? 0) > 0 && (advancedAudit?.steps?.length ?? 0) > 0,
+      "advanced diagnostics must summarize the same executed candidate stages instead of reporting totalSteps=0",
+    );
+    assert(
+      advancedAudit?.steps?.some((step) => step.step === "style-critic-repair" && step.status === "skip") &&
+        (advancedAudit?.summary?.skippedSteps ?? 0) >= 1,
+      "advanced diagnostics must include intentionally skipped stages as skipped, never as successful checks",
+    );
     const audit = result.candidates[0]?.diagnosticSteps ?? [];
     assert(audit.some((step) => step.stage === "semantic-verification" && step.status === "completed"),
       "candidate diagnostics must record successful semantic verification");
@@ -103,14 +147,17 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       "candidate diagnostics must record style scoring");
     assert(audit.some((step) => step.stage === "style-critic-repair" && step.status === "skipped"),
       "candidate diagnostics must distinguish intentionally skipped critic work");
-    assert(audit.some((step) => step.stage === "final-decision" && step.status === "completed"),
-      "candidate diagnostics must record the final decision");
+    assert(audit.some((step) => step.stage === "final-decision" && step.status === "failed"),
+      "candidate diagnostics must record that a source-copy candidate was kept review-only");
     const timedStages = ["candidate-generation", "semantic-verification", "logical-structure", "style-profiling", "style-scoring", "semantic-restoration"];
     assert(timedStages.every((stage) => {
       const step = audit.find((item) => item.stage === stage);
       return !!step && typeof step.durationMs === "number" &&
         Number.isFinite(step.durationMs) && step.durationMs >= 0;
     }), "diagnostic stages must expose finite, non-negative execution durations");
+    assert(result.trace.length > 0 && result.trace.every((event) =>
+      typeof event.durationMs === "number" && Number.isFinite(event.durationMs) && event.durationMs >= 0
+    ), "every execution trace event must expose its own finite, non-negative stage duration");
     names.push("accept semantically valid candidate and skip unnecessary repair");
   }
 
@@ -149,7 +196,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
           ];
         },
         async assessRelations() {
-          return [{ relationKey: key, status: "changed" as const, outputEvidence: ["После службы"], rationale: "Временная связь изменена.", confidence: 0.99 }];
+          return [{ relationKey: key, status: "changed" as const, outputEvidence: ["После службы"], fromEvidence: sourceText.slice(0, firstEnd), toEvidence: sourceText.slice(secondStart, secondEnd), rationale: "Временная связь изменена.", confidence: 0.99 }];
         },
       },
       styleProfiler: {
@@ -256,8 +303,10 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       },
     });
     const result = await service.execute({ ...request, inventory: inventory.inventory });
-    assert(result.status === "accepted", "candidate should be accepted after verified semantic restoration");
-    assert(result.selectedText === restoredCandidateText, "restoration should recover the missing detail in fresh candidate wording");
+    assert(result.status === "needs-review",
+      "semantic restoration alone must not auto-accept a candidate that still copies the source form");
+    assert(!result.selectedText && result.bestAvailableText === restoredCandidateText,
+      "restored text must remain available as a review-only draft until form-transfer gates pass");
     assert(!restorationPrompt.includes("IMMUTABLE ORIGINAL SOURCE JSON") && !restorationPrompt.includes(JSON.stringify(sourceText)), "restoration prompt must not expose the complete source text for reconstruction");
     assert(generationCalls === 2, "semantic restoration should make exactly one additional generation call");
     assert(result.candidates[0]?.initial.semanticReport.passed === false,
@@ -381,16 +430,20 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
   }
 
   {
-    const { sourceText, request } = fixture();
-    const uniqueTail = " В 1912 году пастырь открыл приходскую библиотеку.";
-    const extendedSource = sourceText + uniqueTail;
-    const builtTail = buildSemanticInventory(extendedSource, [{
+    const { sourceText: donorSample, request } = fixture();
+    const sourceEvidence = "В 1912 году пастырь основал приходскую библиотеку";
+    const preRepairEvidence = "В 1912 году пастырь открыл приходскую библиотеку";
+    const sourceForTransfer = sourceEvidence + "\n\n" + Array.from({ length: 36 }, () =>
+      "Священнослужитель посетил прихожан и произнёс молитву. По окончании богослужения он разговаривал с присутствующими, стремясь услышать их вопросы и оказать духовную поддержку."
+    ).join("\n\n");
+    const extendedSource = preRepairEvidence + "\n\n" + donorSample;
+    const builtTail = buildSemanticInventory(sourceForTransfer, [{
       id: "p-repaired-tail",
       summary: "Пастырь открыл библиотеку в 1912 году.",
       sourceSpan: {
-        start: extendedSource.indexOf("В 1912 году пастырь открыл приходскую библиотеку"),
-        end: extendedSource.indexOf("В 1912 году пастырь открыл приходскую библиотеку") + "В 1912 году пастырь открыл приходскую библиотеку".length,
-        text: "В 1912 году пастырь открыл приходскую библиотеку",
+        start: sourceForTransfer.indexOf(sourceEvidence),
+        end: sourceForTransfer.indexOf(sourceEvidence) + sourceEvidence.length,
+        text: sourceEvidence,
       },
       subject: "пастырь",
       predicate: "открыл",
@@ -401,7 +454,6 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       mandatory: true,
     }]);
     assert(builtTail.valid && builtTail.inventory, "post-repair fixture inventory must be valid");
-    const preRepairEvidence = "В 1912 году пастырь открыл приходскую библиотеку";
     const replacementTarget = "открыл приходскую библиотеку";
     const replacementText = "учредил духовную читальню";
     const repairFeature = request.donorBaseline.profile.features.find(
@@ -471,7 +523,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     // Force initial candidate into critic-repair by requiring minimumStyleScore > achieved score
     const result = await service.execute({
       ...request,
-      sourceText: extendedSource,
+      sourceText: sourceForTransfer,
       inventory: builtTail.inventory,
       minimumStyleScore: 100,
       minimumStyleConfidence: 0,
@@ -491,12 +543,21 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
 
   {
     const { sourceText, request } = fixture();
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, автор обстоятельно рассматривает важные обстоятельства и показывает их значение для общей мысли. Однако затем он обращается к дальнейшему рассуждению и поясняет вывод."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && !!donorStyleBaseline.baseline, "adaptive test donor style baseline must be created");
     let generationCalls = 0;
     const service = new StyleTransferService({
       candidateGenerator: {
         async generate({ candidateIndex }) {
           generationCalls++;
-          return candidateIndex === 0 ? sourceText : "этот вариант не должен запрашиваться";
+          return candidateIndex === 0 ? donorStyleText : "этот вариант не должен запрашиваться";
         },
       },
       critic: { async review() { throw new Error("critic must not run for an accepted candidate"); } },
@@ -513,9 +574,10 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     });
     const result = await service.execute({
       ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
       generation: { ...request.generation, candidateCount: 3, adaptive: true },
     });
-    assert(result.status === "accepted", "first valid candidate should be accepted");
+    assert(result.status === "accepted", "first genuinely rewritten candidate that passes form gates should be accepted");
     assert(generationCalls === 1, "adaptive generation must not request candidates after the first accepted result");
     assert(result.generation.requested === 1 && result.generation.generated === 1,
       "generation metrics must report only candidates actually requested");
@@ -538,22 +600,32 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       mandatory: true,
     }]);
     assert(built.valid && built.inventory, "adaptive fallback inventory must be valid");
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, священнослужитель прибыл к прихожанам и совершил молитву. Однако затем он беседовал с собравшимися, внимательно выслушивал каждого и старался оказать духовную поддержку."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && !!donorStyleBaseline.baseline, "adaptive fallback donor baseline must be created");
+    const donorEvidence = donorStyleText.slice(0, donorStyleText.indexOf(".") + 1);
     const service = new StyleTransferService({
       candidateGenerator: {
         async generate({ candidateIndex }) {
-          return candidateIndex === 0 ? "Семантически неполный вариант." : sourceText;
+          return candidateIndex === 0 ? "Семантически неполный вариант." : donorStyleText;
         },
       },
       critic: { async review() { throw new Error("critic must not run for the accepted fallback candidate"); } },
       repair: { async repair() { throw new Error("repair must not run for the accepted fallback candidate"); } },
       semanticVerifier: {
         async assess({ candidateText }) {
-          if (candidateText !== sourceText) return [];
+          if (candidateText !== donorStyleText) return [];
           return [{
             propositionId: "adaptive-required",
             status: "preserved" as const,
-            outputEvidence: [sourceText.slice(0, end)],
-            rationale: "Обязательная пропозиция сохранена.",
+            outputEvidence: [donorEvidence],
+            rationale: "Обязательная пропозиция сохранена в новой формулировке.",
             confidence: 0.99,
           }];
         },
@@ -567,6 +639,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     });
     const result = await service.execute({
       ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
       inventory: built.inventory,
       generation: { ...request.generation, candidateCount: 3, adaptive: true },
     });
@@ -581,10 +654,19 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
 
   {
     const { sourceText, request } = fixture();
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, автор обстоятельно рассматривает важные обстоятельства и показывает их значение для общей мысли. Однако затем он обращается к дальнейшему рассуждению и поясняет вывод."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && !!donorStyleBaseline.baseline, "combined verification donor baseline must be created");
     let combinedCalls = 0;
     let legacyCalls = 0;
     const service = new StyleTransferService({
-      candidateGenerator: { async generate() { return sourceText; } },
+      candidateGenerator: { async generate() { return donorStyleText; } },
       critic: { async review() { throw new Error("critic must not run for an accepted candidate"); } },
       repair: { async repair() { throw new Error("repair must not run for an accepted candidate"); } },
       semanticVerifier: {
@@ -601,8 +683,11 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
         },
       },
     });
-    const result = await service.execute(request);
-    assert(result.status === "accepted", "combined semantic verification should preserve the normal acceptance path");
+    const result = await service.execute({
+      ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
+    });
+    assert(result.status === "accepted", "combined semantic verification should preserve the normal acceptance path for a genuine rewrite");
     assert(combinedCalls === 1, "combined semantic verifier should be invoked exactly once per candidate");
     assert(legacyCalls === 0, "combined verification must replace, not supplement, the two legacy calls");
     names.push("use one combined semantic-verification call per candidate");
@@ -690,8 +775,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       unfilteredMode: true,
       minimumStyleScore: 100,
     });
-    assert(result.status === "accepted", "unfilteredMode must accept generated candidate without semantic/style blocking");
-    assert(result.selectedText === generatedWithErrors, "unfilteredMode must return the generated candidate text unchanged");
+    assert(result.status === "needs-review", "unfilteredMode must never report an unverified candidate as accepted");
+    assert(!result.selectedText && result.bestAvailableText === generatedWithErrors,
+      "unfilteredMode must expose the unchanged text only as an unverified best-available draft");
     assert(
       result.warnings.some((w) => w.includes("Режим без фильтрации")),
       "unfilteredMode must record diagnostic warning",
@@ -703,7 +789,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       steps.some((s) => s.stage === "style-scoring"),
       "unfilteredMode must mark semantic stages as skipped while retaining style scoring",
     );
-    names.push("unfilteredMode skips semantic verification and accepts output without blocking");
+    assert(result.candidates[0]?.finalEvaluation.semanticReport.passed === false,
+      "unfilteredMode must not fabricate a successful semantic verification report");
+    names.push("unfilteredMode skips semantic verification but keeps output explicitly unverified");
   }
 
   {
@@ -750,8 +838,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       criticPolishThreshold: 99,
     });
     assert(generatedCalls === 3, "unfilteredMode with low initial style score must generate all 3 candidates");
-    assert(result.status === "accepted" && result.selectedCandidateId === "candidate-3",
-      "unfilteredMode must select the highest-scoring stylistic candidate out of 3");
+    assert(result.status === "needs-review" && result.bestAvailableCandidateId === "candidate-3" &&
+      !result.selectedCandidateId && !result.selectedText,
+      "unfilteredMode must retain the highest-scoring draft without marking it as semantically accepted");
     names.push("unfilteredMode evaluates all candidates below polish threshold and picks best style");
   }
 

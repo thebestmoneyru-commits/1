@@ -1,4 +1,4 @@
-import { computeWordTrigramOverlap, shouldAcceptAntiCopyRewrite, stripLocalSourceTextFromCandidatePrompt } from "./routerAdapters";
+import { computeWordTrigramOverlap, shouldAcceptAntiCopyRewrite, shouldPreferAntiCopyRewrite, stripLocalSourceTextFromCandidatePrompt } from "./routerAdapters";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Router adapter self-test failed: ${message}`);
@@ -9,7 +9,7 @@ export function runRouterAdapterSelfTests(): { passed: number; names: string[] }
   assert(
     shouldAcceptAntiCopyRewrite({
       sourceOverlap: 0.9,
-      rewrittenOverlap: 0.62,
+      rewrittenOverlap: 0.25,
       sourceLength: 2400,
       rewrittenLength: 2300,
     }),
@@ -49,6 +49,28 @@ export function runRouterAdapterSelfTests(): { passed: number; names: string[] }
     "reject a rewrite that remains above the maximum allowed trigram overlap",
   );
   names.push("enforce absolute anti-copy ceiling");
+
+  assert(
+    shouldPreferAntiCopyRewrite({
+      sourceOverlap: 0.63,
+      rewrittenOverlap: 0.44,
+      sourceLength: 2400,
+      rewrittenLength: 2300,
+    }),
+    "prefer a materially less source-like rewrite for downstream checks even when it remains above the strict ceiling",
+  );
+  names.push("retain materially improved anti-copy retry for downstream evaluation");
+
+  assert(
+    !shouldPreferAntiCopyRewrite({
+      sourceOverlap: 0.63,
+      rewrittenOverlap: 0.60,
+      sourceLength: 2400,
+      rewrittenLength: 2300,
+    }),
+    "do not prefer a merely cosmetic anti-copy reduction",
+  );
+  names.push("reject cosmetic best-of-two anti-copy improvement");
 
 
   const privateSource = "Исходный текст, который нужен только локальному anti-copy контролю.";

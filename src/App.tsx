@@ -118,6 +118,8 @@ export interface ExtendedDiagnosticsLog {
   durationMs: number;
   model: string;
   status: 'ok' | 'degraded' | 'error';
+  /** Exact server build marker returned by the v2 API for this run. */
+  buildId?: string;
   activeFlags: string[];
   activeShieldsCount: number;
   inputChars: number;
@@ -1492,7 +1494,22 @@ export default function App() {
   const [activeWorkbenchDetector, setActiveWorkbenchDetector] = useState<string | null>(null);
 
   // Style DNA
-  const [donorText, setDonorText] = useState(SAMPLE_DONOR_TEXT);
+  const [donorText, setDonorTextState] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('promptgpt_style_dna_donor_text');
+      return saved !== null ? saved : SAMPLE_DONOR_TEXT;
+    } catch {
+      return SAMPLE_DONOR_TEXT;
+    }
+  });
+  const handleChangeDonorText = (value: string) => {
+    setDonorTextState(value);
+    try {
+      localStorage.setItem('promptgpt_style_dna_donor_text', value);
+    } catch {
+      /* хранилище недоступно или переполнено */
+    }
+  };
   const [contentText, setContentText] = useState(SAMPLE_CONTENT_TEXT);
   const [dnaResultText, setDnaResultText] = useState('');
   const [dnaElapsedMs, setDnaElapsedMs] = useState<number | null>(null);
@@ -1507,6 +1524,7 @@ export default function App() {
   });
   const [v2Status, setV2Status] = useState('');
   const [v2Diagnostics, setV2Diagnostics] = useState<any>(null);
+  const [serverBuildId, setServerBuildId] = useState<string | null>(null);
   const [v2QuestionChoices, setV2QuestionChoices] = useState<Record<string, string>>({});
   const [unfilteredMode, setUnfilteredMode] = useState<boolean>(() => {
     try {
@@ -1520,6 +1538,24 @@ export default function App() {
       const next = !prev;
       try {
         localStorage.setItem('promptgpt_unfiltered_mode', String(next));
+      } catch {
+        /* ignore storage error */
+      }
+      return next;
+    });
+  };
+  const [stableMode, setStableMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('promptgpt_stable_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleStableMode = () => {
+    setStableMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('promptgpt_stable_mode', String(next));
       } catch {
         /* ignore storage error */
       }
@@ -1668,6 +1704,26 @@ export default function App() {
     deSkeletonized?: boolean;
     criticScore?: number | null;
     stopReason?: string;
+    authorialDnaMatch?: {
+      averageMatchPct: number | null;
+      items: Array<{
+        kind: string;
+        donorPer300Words: number;
+        resultPer300Words: number;
+        expectedCountInResult: number;
+        status: 'matched' | 'underrepresented' | 'not_expected_in_short_text';
+      }>;
+    };
+    donorAnomalyMatch?: {
+      averageMatchPct: number | null;
+      items: Array<{
+        category: string;
+        donorPer300Words: number;
+        resultPer300Words: number;
+        expectedCountInResult: number;
+        status: 'matched' | 'underrepresented' | 'overrepresented' | 'not_expected_in_short_text';
+      }>;
+    } | null;
   } | null>(null);
 
   // Shields
@@ -2002,6 +2058,82 @@ export default function App() {
     throw new Error('Не удалось связаться с сервером. Пожалуйста, обновите страницу.');
   };
 
+  const safePostJob = async (
+    baseUrl: string,
+    body: any,
+    extraHeaders: Record<string, string> = {}
+  ): Promise<any> => {
+    const normalizedBase = baseUrl.replace(/\/$/, '');
+    const accepted = await safePost(`${normalizedBase}/jobs`, body, 3, extraHeaders);
+    if (!accepted?.jobId || typeof accepted.jobId !== 'string') {
+      throw new Error('Сервер не вернул номер фонового задания PROMPTGPT v2.');
+    }
+
+    const deadline = performance.now() + 11 * 60 * 1000;
+    let consecutivePollErrors = 0;
+
+    while (performance.now() < deadline) {
+      await sleep(1500);
+      let response: Response;
+      try {
+        response = await fetch(`${normalizedBase}/jobs/${encodeURIComponent(accepted.jobId)}`, {
+          method: 'GET',
+          headers: extraHeaders,
+        });
+      } catch (err) {
+        consecutivePollErrors += 1;
+        if (consecutivePollErrors >= 5) {
+          throw new Error('Потеряна связь с сервером при проверке фонового задания. Само задание могло продолжить работу.');
+        }
+        continue;
+      }
+
+      let responseText: string;
+      try {
+        responseText = await response.text();
+      } catch {
+        consecutivePollErrors += 1;
+        if (consecutivePollErrors >= 5) {
+          throw new Error('Потеряна связь с сервером при чтении статуса фонового задания. Само задание могло продолжить работу.');
+        }
+        continue;
+      }
+      let data: any;
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        data = {};
+      }
+
+      if (!response.ok) {
+        if ((response.status === 502 || response.status === 503) && consecutivePollErrors < 4) {
+          consecutivePollErrors += 1;
+          continue;
+        }
+        throw new Error(data?.error?.message || data?.message || `Не удалось проверить задание PROMPTGPT v2 (${response.status}).`);
+      }
+
+      consecutivePollErrors = 0;
+      if (data.status === 'completed') {
+        if (data.result && typeof data.result === 'object') return data.result;
+        throw new Error('Фоновое задание завершилось без результата.');
+      }
+      if (data.status === 'failed') {
+        throw new Error(data?.error?.message || 'Фоновое задание PROMPTGPT v2 завершилось с ошибкой.');
+      }
+
+      const stageLabel = data.stage === 'preparing'
+        ? 'подготовка смысловой карты'
+        : data.stage === 'executing'
+          ? 'перенос стиля и проверка'
+          : 'обработка';
+      const elapsedSeconds = Math.round((performance.now() - (deadline - 11 * 60 * 1000)) / 1000);
+      setV2Status(`PROMPTGPT v2: ${stageLabel} · ${elapsedSeconds} сек.`);
+    }
+
+    throw new Error('Превышено безопасное время ожидания фонового задания (11 минут). Проверьте журнал диагностики.');
+  };
+
   const applyScores = (items: any[]) => {
     setDetectorScores((prev) => {
       const updated = { ...prev };
@@ -2272,7 +2404,10 @@ export default function App() {
     setError(null);
     setV2Status('Запуск PromptGPT v2...');
 
-    const activeFlagNames = MODULES.filter((m) => flags[m.key]).map((m) => m.title);
+    const activeFlagNames = [
+      ...MODULES.filter((m) => flags[m.key]).map((m) => m.title),
+      stableMode ? 'Резервный режим смыслового извлечения (до PR49)' : 'Текущий режим смыслового извлечения (PR49)',
+    ];
     const chosenModel = v2ModelId.trim() || selectedModel;
 
     try {
@@ -2282,7 +2417,7 @@ export default function App() {
       }
 
       // Keep the client contract aligned with the authenticated PROMPTGPT v2 router.
-      const data = await safePost(
+      const data = await safePostJob(
         '/api/v2/style-transfer',
         {
           donorText,
@@ -2291,14 +2426,24 @@ export default function App() {
           styleIntensity: v2StyleIntensity,
           customInstructions: v2CustomInstructions,
           unfilteredMode,
+          stableMode,
         },
-        3,
         headers
       );
 
-      const elapsed = Math.round(performance.now() - t0);
+      const elapsed = Number(data?.totalDurationMs) || Math.round(performance.now() - t0);
       setDnaElapsedMs(elapsed);
       setV2Diagnostics(data || null);
+      setServerBuildId(
+        typeof data?.buildId === 'string' && data.buildId.trim()
+          ? data.buildId.trim()
+          : 'BUILD ID НЕ ПОЛУЧЕН'
+      );
+      activeFlagNames.push(
+        typeof data?.buildId === 'string' && data.buildId.trim()
+          ? `Сборка сервера: ${data.buildId.trim()}`
+          : 'Сборка сервера: BUILD ID НЕ ПОЛУЧЕН'
+      );
 
       const outStr =
         typeof data?.selectedText === 'string' && data.selectedText.trim()
@@ -2310,7 +2455,11 @@ export default function App() {
       if (data?.status === 'accepted') {
         setV2Status('Готово (PromptGPT v2): проверки пройдены');
       } else if (data?.status === 'needs-review') {
-        setV2Status('Результат PromptGPT v2 готов: требуется проверка');
+        setV2Status(
+          unfilteredMode
+            ? 'Черновик без фильтрации: смысл не проверен, автоматическое принятие запрещено'
+            : 'Результат PromptGPT v2 готов: требуется проверка'
+        );
       } else if (outStr) {
         setV2Status('Получен резервный результат PromptGPT v2: проверьте предупреждения');
       } else {
@@ -2324,26 +2473,64 @@ export default function App() {
         const metricsSnap = Object.fromEntries(
           computePlus40Metrics(outStr, donorText, contentText).map((m) => [m.label, m.value])
         );
+        const preparationMs = Number(data?.preparationDurationMs) || 0;
+        const executionMs = Number(data?.executionDurationMs) || 0;
+        const preparationSteps = preparationMs > 0 ? [{
+          stage: 'Подготовка: смысловая карта, аудиты и профиль донора',
+          status: 'completed' as const,
+          durationMs: preparationMs,
+          detail: 'Время до начала генерации кандидатов; включает извлечение и независимые проверки.',
+        }] : [];
+        const candidateTimingSteps = Array.isArray(data?.candidates)
+          ? data.candidates.flatMap((candidate: any) =>
+              (Array.isArray(candidate?.diagnosticSteps) ? candidate.diagnosticSteps : []).map((step: any) => ({
+                stage: `${candidate.candidateId || 'Кандидат'}: ${step.stage || 'этап'}`,
+                status: step.status === 'completed' ? 'completed' as const
+                  : step.status === 'skipped' ? 'skipped' as const
+                  : step.status === 'failed' ? 'failed' as const : 'warning' as const,
+                durationMs: Number(step.durationMs) || 0,
+                detail: String(step.detail || ''),
+              })),
+            )
+          : [];
+        const modelTimingSteps = Array.isArray(data?.modelCalls)
+          ? data.modelCalls.map((call: any) => ({
+              stage: `Вызов модели ${call.sequence || ''}: ${call.label || call.task || 'этап'}`,
+              status: call.success ? 'completed' as const : 'failed' as const,
+              durationMs: Number(call.durationMs) || 0,
+              detail: `Модель: ${call.usedModel || call.requestedModel || 'неизвестно'}; попыток: ${Array.isArray(call.attempts) ? call.attempts.length : 0}${call.fallbackOccurred ? '; выполнен авто-переход' : ''}${call.error?.message ? '; ошибка: ' + call.error.message : ''}`,
+            }))
+          : [];
+        const timingSteps: ExtendedDiagnosticsLog['steps'] = [
+          ...preparationSteps,
+          ...(executionMs > 0 ? [{
+            stage: 'Исполнение конвейера (все кандидаты)',
+            status: 'completed' as const,
+            durationMs: executionMs,
+            detail: 'Общее время генерации, проверок, восстановления и стилевой правки.',
+          }] : []),
+          ...candidateTimingSteps,
+          ...modelTimingSteps,
+        ];
         const diagLog: ExtendedDiagnosticsLog = {
           operation: 'PromptGPT v2 Pipeline',
           startedAt: startedIso,
           finishedAt: new Date().toISOString(),
-          durationMs: elapsed,
+          durationMs: Number(data?.totalDurationMs) || elapsed,
           model: data?.usedModel || chosenModel,
           status: data?.status === 'accepted' ? 'ok' : 'degraded',
+          buildId: typeof data?.buildId === 'string' ? data.buildId : undefined,
           activeFlags: activeFlagNames,
           activeShieldsCount,
           inputChars: donorText.length + contentText.length,
           outputChars: outStr.length,
           warnings: Array.isArray(data?.warnings) ? data.warnings : [],
-          steps: [
-            {
-              stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
-              status: data?.status === 'accepted' || data?.status === 'needs-review' ? 'completed' : 'warning',
-              durationMs: elapsed,
-              detail: `Статус: ${data?.status || 'неизвестен'}; интенсивность ${v2StyleIntensity}/5; модель ${data?.usedModel || chosenModel}`,
-            },
-          ],
+          steps: timingSteps.length ? timingSteps : [{
+            stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
+            status: data?.status === 'accepted' || data?.status === 'needs-review' ? 'completed' : 'warning',
+            durationMs: Number(data?.totalDurationMs) || elapsed,
+            detail: `Статус: ${data?.status || 'неизвестен'}; интенсивность ${v2StyleIntensity}/5; модель ${data?.usedModel || chosenModel}`,
+          }],
         };
         setDnaDiagnostics(diagLog);
         saveToHistory(
@@ -2830,6 +3017,13 @@ export default function App() {
               >
                 Основной MAIN
               </div>
+              <div
+                data-testid="server-build-id-label"
+                className={`mt-1 inline-flex max-w-full items-center rounded-md border px-2 py-1 text-[10px] font-medium ${serverBuildId && serverBuildId !== 'BUILD ID НЕ ПОЛУЧЕН' ? 'border-sky-500/40 bg-sky-950/60 text-sky-200' : 'border-amber-500/40 bg-amber-950/50 text-amber-200'}`}
+                title="Версия сервера, фактически ответившего на последний запуск PromptGPT v2"
+              >
+                Сервер: {serverBuildId || 'версия ещё не проверена'}
+              </div>
             </div>
           </div>
 
@@ -3027,6 +3221,21 @@ export default function App() {
                     title="Включает режим без смягчений и цензуры для генерации и анализа"
                   >
                     {unfilteredMode ? 'Без фильтрации: ВКЛ' : 'Без фильтрации: ВЫКЛ'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleStableMode}
+                    disabled={isGeneratingDna}
+                    data-testid="stable-mode-toggle"
+                    aria-pressed={stableMode}
+                    className={`text-[11px] px-2.5 py-0.5 rounded-full border font-semibold transition cursor-pointer ${
+                      stableMode
+                        ? 'bg-amber-950/90 text-amber-200 border-amber-500/80'
+                        : 'bg-slate-950 text-slate-400 border-slate-700 hover:text-slate-200'
+                    }`}
+                    title="Переключает смысловое извлечение между текущим вариантом и резервным вариантом до PR49. Настройка применяется к следующему запуску."
+                  >
+                    {stableMode ? 'Резервный режим: ВКЛ' : 'Резервный режим: ВЫКЛ'}
                   </button>
                 </div>
                 <div className="text-xs font-mono text-cyan-300" data-testid="v2-status-label">
@@ -3396,8 +3605,8 @@ export default function App() {
                 hint="Откуда брать стиль речи, длину фраз, пунктуацию и ритм (факты из Текста 1 в результат не переносятся)."
                 focusBorder="focus:border-emerald-500"
                 value={donorText}
-                onChange={setDonorText}
-                onSample={() => setDonorText(SAMPLE_DONOR_TEXT)}
+                onChange={handleChangeDonorText}
+                onSample={() => handleChangeDonorText(SAMPLE_DONOR_TEXT)}
                 placeholder="Вставьте текст-образец нужного стиля..."
               />
               <TextInputCard
@@ -3516,6 +3725,49 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                {(dnaRefinementMeta.authorialDnaMatch?.items?.length || dnaRefinementMeta.donorAnomalyMatch !== undefined && dnaRefinementMeta.donorAnomalyMatch !== null) ? (
+                  <div className="border-t border-slate-800 pt-3 space-y-2">
+                    <div className="text-[11px] font-bold text-slate-200">
+                      Проверка авторских отклонений и ошибок донора
+                    </div>
+                    {dnaRefinementMeta.authorialDnaMatch?.items?.map((item) => (
+                      <div key={item.kind} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="text-slate-300">{item.kind}</span>
+                        <span className="font-mono text-slate-400">
+                          донор {item.donorPer300Words}/300 · результат {item.resultPer300Words}/300 · ожидаемо {item.expectedCountInResult}
+                        </span>
+                        <span className={item.status === 'matched' ? 'text-emerald-300' : item.status === 'not_expected_in_short_text' ? 'text-slate-400' : 'text-amber-300'}>
+                          {item.status === 'matched' ? 'соответствует' : item.status === 'not_expected_in_short_text' ? 'не требуется в коротком тексте' : 'недостаточно перенесено'}
+                        </span>
+                      </div>
+                    ))}
+                    {dnaRefinementMeta.donorAnomalyMatch && dnaRefinementMeta.donorAnomalyMatch.items.length === 0 ? (
+                      <div className="text-[11px] text-slate-400">
+                        В доноре не выявлено отдельных подтверждённых орфографических/грамматических аномалий для количественного переноса.
+                      </div>
+                    ) : null}
+                    {dnaRefinementMeta.donorAnomalyMatch?.items?.map((item, index) => (
+                      <div key={`${item.category}-${index}`} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="text-slate-300">Отклонение: {item.category}</span>
+                        <span className="font-mono text-slate-400">
+                          донор {item.donorPer300Words}/300 · результат {item.resultPer300Words}/300 · ожидаемо {item.expectedCountInResult}
+                        </span>
+                        <span className={item.status === 'matched' ? 'text-emerald-300' : item.status === 'not_expected_in_short_text' ? 'text-slate-400' : 'text-amber-300'}>
+                          {item.status === 'matched' ? 'соответствует' : item.status === 'not_expected_in_short_text' ? 'не требуется в коротком тексте' : item.status === 'overrepresented' ? 'перенесено избыточно' : 'недостаточно перенесено'}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="text-[10px] text-slate-500">
+                      Совпадение повторяющихся авторских приёмов: {dnaRefinementMeta.authorialDnaMatch?.averageMatchPct ?? '—'}% · отклонений/ошибок: {dnaRefinementMeta.donorAnomalyMatch?.averageMatchPct ?? '—'}%.
+                      Наличие ошибки в доноре само по себе не считается дефектом результата.
+                    </div>
+                  </div>
+                ) : null}
+                {dnaRefinementMeta.blueprintExtracted === false ? (
+                  <div className="text-[11px] text-amber-300 border-t border-amber-900/50 pt-2">
+                    Внимание: качественный чертёж донора не получен. Автоматическая сверка отдельных ошибок и отклонений недоступна в этом запуске; результат нельзя считать полностью проверенным по этому слою ДНК.
+                  </div>
+                ) : null}
               </div>
             )}
 

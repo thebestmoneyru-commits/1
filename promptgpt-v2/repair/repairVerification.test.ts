@@ -14,8 +14,10 @@ function corpus(): string {
 
 export function runRepairVerificationSelfTests(): { passed: number; names: string[] } {
   const names: string[] = [];
-  const sourceText = corpus() + " В 1912 году произошло событие.";
-  const text = sourceText;
+  const sourceText = "В 1912 году произошло событие.\n\n" + Array.from({ length: 24 }, () =>
+    "Священнослужитель посетил общину и внимательно выслушал людей. После встречи он записал важные обстоятельства."
+  ).join("\n\n");
+  const text = "В 1912 году произошло событие.\n\n" + corpus();
   const donorProfile = analyzeStyleDNA(corpus(), {
     minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10,
   });
@@ -85,9 +87,11 @@ export function runRepairVerificationSelfTests(): { passed: number; names: strin
   names.push("exact repaired-profile binding");
 
   const spanText = "В 1912 году произошло важное событие";
-  const modifiedSource = `${corpus()} ${spanText}.`;
-  const beforeRepairedText = modifiedSource;
-  const afterRepairedText = `${corpus()} В 1912 году случилось памятное происшествие.`;
+  const modifiedSource = `${spanText}.\n\n` + Array.from({ length: 24 }, () =>
+    "Священнослужитель посетил общину и внимательно выслушал людей. После встречи он записал важные обстоятельства."
+  ).join("\n\n");
+  const beforeRepairedText = `${spanText}.\n\n${corpus()}`;
+  const afterRepairedText = `В 1912 году случилось памятное происшествие.\n\n${corpus()}`;
   const beforeFactInventory = buildFactInventory(modifiedSource);
   const propInventory = {
     ...beforeFactInventory,

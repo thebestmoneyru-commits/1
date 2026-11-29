@@ -250,9 +250,10 @@ const legacyAnalysisRateLimit: express.RequestHandler = (req, res, next) => {
   return next();
 };
 
+// Short donor samples may be explored manually, but are not reliable enough for automatic style acceptance.
 const V2_ANALYZER_OPTIONS = {
-  minWordsForReliableProfile: 60,
-  minSentencesForReliableProfile: 3,
+  minWordsForReliableProfile: 500,
+  minSentencesForReliableProfile: 25,
 };
 
 function buildV2CatalogForModel(preferredModelId: string) {
@@ -295,6 +296,8 @@ function buildV2CatalogForModel(preferredModelId: string) {
       surgicalRepair: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticVerification: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticExtraction: { preferredModel: auxPreferred, fallbackModels: auxFallback },
+      // Independent audits start on the alternate engine, not the extraction engine.
+      semanticAudit: { preferredModel: secondaryModelId, fallbackModels: [preferredModelId] },
     },
   };
 }
@@ -328,15 +331,17 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
         maxDonorExamples: 18,
         adaptive: true,
       },
-      minimumStyleScore: 45,
-      minimumStyleConfidence: 0.15,
+      minimumStyleScore: 76,
+      minimumStyleConfidence: 0.35,
       criticPolishThreshold: 88,
       enableCompactRecovery: true,
     },
     router: {
-      defaultTimeoutMs: 70_000,
-      queueTimeoutMs: 180_000,
-      maxAttemptsPerModel: 4,
+      // One bounded attempt per engine; ModelRouter immediately fails over instead of
+      // spending minutes repeating unavailable/timeout calls on the same provider.
+      defaultTimeoutMs: 45_000,
+      queueTimeoutMs: 60_000,
+      maxAttemptsPerModel: 1,
       retryDelays: {
         unavailable: [1_500, 3_500, 5_500],
         timeout: [1_200],
@@ -356,6 +361,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
   });
 
   const router = createPreparedStyleTransferApiRouter({
+    buildId: "main@2026-11-29-feature50-ant-copy-best-of-two",
     service: v2Runtime.service,
     modelRouter: v2Runtime.router,
     routes: catalog.routes,
@@ -364,13 +370,15 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
     jobStore: v2JobStore,
     preparation: {
       analyzer: V2_ANALYZER_OPTIONS,
+      // Limited donors may still produce an exploratory draft, but CandidateEvaluator
+      // blocks automatic acceptance unless the corpus is genuinely sufficient.
       requireSufficientDonor: false,
-      stopOnAuditFindings: false,
-      completenessAudit: false,
-      interpretationAudit: false,
-      structureAudit: false,
+      stopOnAuditFindings: true,
+      completenessAudit: true,
+      interpretationAudit: true,
+      structureAudit: true,
       skipExtractionInUnfiltered: true,
-      extractionTimeoutMs: 60_000,
+      extractionTimeoutMs: 45_000,
       thinking: 'low',
     },
     onError: (error) => console.error('[PROMPTGPT v2 API]', error),
@@ -1236,7 +1244,9 @@ app.post('/api/style-dna-transfer', async (req, res) => {
     let styleBlueprint: DonorStyleBlueprint | null = null;
     let deSkeleton: DeSkeletonResult | null = null;
 
-    if (runDeepConvergence) {
+    {
+      // Чертёж донора извлекается ВСЕГДА: реестр ошибок и авторских отклонений
+      // не должен зависеть от включения дополнительных циклов сходимости.
       const t1Hash = hashText(text1.trim());
       const t2Hash = hashText(text2.trim());
 
@@ -1262,7 +1272,7 @@ app.post('/api/style-dna-transfer', async (req, res) => {
               );
             })(),
 
-        isUnfilteredMode
+        !runDeepConvergence || isUnfilteredMode
           ? Promise.resolve(null)
           : cachedDs
             ? Promise.resolve(cachedDs)
@@ -1417,7 +1427,8 @@ ${text2}
         const diag = diagnoseTextDefects(
           polished,
           donorProfile,
-          text2
+          text2,
+          styleBlueprint
         );
         const det = evaluateDetectorFeedback(
           polished,
@@ -1500,7 +1511,8 @@ ${text2}
       bestDiag = diagnoseTextDefects(
         bestText,
         donorProfile,
-        text2
+        text2,
+        styleBlueprint
       );
       bestDet = evaluateDetectorFeedback(
         bestText,
@@ -1819,7 +1831,8 @@ ${text2}
           const candidateDiag = diagnoseTextDefects(
             candidate,
             donorProfile,
-            text2
+            text2,
+            styleBlueprint
           );
           const candidateDet = evaluateDetectorFeedback(
             candidate,
@@ -1939,6 +1952,9 @@ ${text2}
         detectorAiAfter: bestDet.compositeAiPct,
         detectorDistanceAfter: bestDet.donorDistance,
         donorLeakCount: diagAfter.factsReport.donorLeakTerms?.length ?? 0,
+        // Сверка авторских отклонений: частота в доноре против частоты в результате.
+        authorialDnaMatch: diagAfter.authorialDnaMatch,
+        donorAnomalyMatch: diagAfter.donorAnomalyMatch,
 
         blueprintExtracted: !!styleBlueprint,
         deSkeletonized: !!deSkeleton,

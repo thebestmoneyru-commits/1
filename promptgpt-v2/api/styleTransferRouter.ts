@@ -22,6 +22,7 @@ export interface StyleTransferPreparationInput {
   sourceText: string;
   donorText: string;
   unfilteredMode?: boolean;
+  stableMode?: boolean;
   signal: AbortSignal;
 }
 
@@ -37,6 +38,8 @@ export type StyleTransferRequestPreparer = (
 export interface StyleTransferApiOptions {
   service: StyleTransferService;
   prepareRequest: StyleTransferRequestPreparer;
+  /** Server build marker copied into every successful diagnostic report. */
+  buildId?: string;
   /** Authentication/authorization is mandatory and supplied by the host app. */
   authenticate: RequestHandler;
   /** Host-supplied rate limiter; use a shared store in multi-instance deployments. */
@@ -55,6 +58,7 @@ interface TransferBody {
   sourceText?: unknown;
   donorText?: unknown;
   unfilteredMode?: unknown;
+  stableMode?: unknown;
   styleIntensity?: unknown;
   customInstructions?: unknown;
 }
@@ -71,6 +75,7 @@ function readBody(value: unknown):
       sourceText: string;
       donorText: string;
       unfilteredMode: boolean;
+      stableMode: boolean;
       styleIntensity?: 1 | 2 | 3 | 4 | 5;
       customInstructions?: string;
     };
@@ -88,6 +93,7 @@ function readBody(value: unknown):
     ? body.requestId.trim().slice(0, 128)
     : `style-transfer-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const unfilteredMode = body.unfilteredMode === true;
+  const stableMode = body.stableMode === true;
   const rawIntensity = typeof body.styleIntensity === "number" && Number.isFinite(body.styleIntensity)
     ? Math.max(1, Math.min(5, Math.round(body.styleIntensity))) as 1 | 2 | 3 | 4 | 5
     : undefined;
@@ -101,6 +107,7 @@ function readBody(value: unknown):
       sourceText: body.sourceText,
       donorText: body.donorText,
       unfilteredMode,
+      stableMode,
       ...(rawIntensity !== undefined ? { styleIntensity: rawIntensity } : {}),
       ...(customInstructions !== undefined ? { customInstructions } : {}),
     },
@@ -280,7 +287,12 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           record.completedAt = finishedAt;
           record.result = {
             ...result,
-            totalDurationMs: result.totalDurationMs ?? Math.max(0, finishedAt - record.startedAt),
+            ...(options.buildId ? { buildId: options.buildId } : {}),
+            // The UI timer starts when the job is submitted, so report the same
+            // end-to-end wall time (preparation + execution), not execution alone.
+            totalDurationMs: Math.max(0, finishedAt - record.startedAt),
+            executionDurationMs: result.executionDurationMs ?? result.totalDurationMs,
+            preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
           };
           record.updatedAt = finishedAt;
         } catch (error) {
@@ -420,7 +432,13 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           const status = result.status === "accepted" || result.status === "needs-review" || Boolean(result.bestAvailableText?.trim())
             ? 200
             : result.status === "cancelled" ? 408 : 422;
-          return res.status(status).json(result);
+          return res.status(status).json({
+            ...result,
+            ...(options.buildId ? { buildId: options.buildId } : {}),
+            totalDurationMs: Math.max(0, Date.now() - requestStartedAt),
+            executionDurationMs: result.executionDurationMs ?? result.totalDurationMs,
+            preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
+          });
         }
       } catch (error) {
         options.onError?.(error);

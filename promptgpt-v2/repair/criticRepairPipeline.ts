@@ -11,18 +11,21 @@ export interface IndependentSemanticVerifier {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<PropositionAssessment[]>;
   assessRelations(input: {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<LogicalRelationAssessment[]>;
   assessCombined?(input: {
     sourceText: string;
     candidateText: string;
     propositions: readonly Proposition[];
+    donorText?: string;
     signal?: AbortSignal;
   }): Promise<{ propositionAssessments: PropositionAssessment[]; relationAssessments: LogicalRelationAssessment[] }>;
 }
@@ -62,6 +65,8 @@ export interface CriticRepairPipelineResult {
   criticReport: StyleCriticReport;
   repairResult: SurgicalRepairResult;
   verification: RepairVerificationReport;
+  /** Final logical relation gate after surgical repair, independent of proposition scoring. */
+  logicalStructurePassed: boolean;
   warnings: string[];
 }
 
@@ -80,6 +85,7 @@ export async function runCriticRepairPipeline(
         sourceText: input.sourceText,
         candidateText: input.candidateText,
         propositions: input.inventory.propositions,
+        donorText: input.donorBaseline.donorText,
         signal: input.signal,
       });
   const [criticReport, beforeAssessments, beforeRelationAssessments, beforeProfile] = await Promise.all([
@@ -100,6 +106,7 @@ export async function runCriticRepairPipeline(
             sourceText: input.sourceText,
             candidateText: input.candidateText,
             propositions: input.inventory.propositions,
+            donorText: input.donorBaseline.donorText,
             signal: input.signal,
           }),
     input.initialVerification
@@ -110,6 +117,7 @@ export async function runCriticRepairPipeline(
             sourceText: input.sourceText,
             candidateText: input.candidateText,
             propositions: input.inventory.propositions,
+            donorText: input.donorBaseline.donorText,
             signal: input.signal,
           }),
     input.initialVerification
@@ -142,6 +150,7 @@ export async function runCriticRepairPipeline(
         sourceText: input.sourceText,
         candidateText: finalText,
         propositions: input.inventory.propositions,
+        donorText: input.donorBaseline.donorText,
         signal: input.signal,
       });
       repairedAssessments = combinedAfter.propositionAssessments;
@@ -153,12 +162,14 @@ export async function runCriticRepairPipeline(
           sourceText: input.sourceText,
           candidateText: finalText,
           propositions: input.inventory.propositions,
+          donorText: input.donorBaseline.donorText,
           signal: input.signal,
         }),
         input.semanticVerifier.assessRelations({
           sourceText: input.sourceText,
           candidateText: finalText,
           propositions: input.inventory.propositions,
+          donorText: input.donorBaseline.donorText,
           signal: input.signal,
         }),
         input.styleProfiler.analyze(finalText),
@@ -214,6 +225,7 @@ export async function runCriticRepairPipeline(
     criticReport,
     repairResult,
     verification,
+    logicalStructurePassed: afterStructure.passed,
     warnings: [...new Set(warnings)],
   };
 }

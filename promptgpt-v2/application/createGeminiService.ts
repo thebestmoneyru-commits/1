@@ -60,11 +60,12 @@ export function createGeminiStyleTransferService(config: GeminiStyleTransferServ
     onTaskOutcome(info) {
       if (!info.signal) return;
       const entry = signalUsage.get(info.signal) ?? { fallbackOccurred: false, warnings: [], modelCalls: [] };
-      if (info.task === "candidate-generation") {
-        entry.requestedModel = info.requestedModel;
+      if (!entry.requestedModel) entry.requestedModel = info.requestedModel;
+      if (info.task === "candidate-generation" || !entry.usedModel || info.fallbackOccurred) {
         entry.usedModel = info.usedModel;
-        entry.fallbackOccurred = entry.fallbackOccurred || info.fallbackOccurred;
       }
+      // Fallback can occur during verification, extraction or repair, not only generation.
+      entry.fallbackOccurred = entry.fallbackOccurred || info.fallbackOccurred;
       if (info.fallbackOccurred) {
         entry.warnings.push(`Этап ${info.task}: автоматический переход с ${info.requestedModel} на ${info.usedModel}.`);
       }

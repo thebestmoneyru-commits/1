@@ -78,6 +78,7 @@ function buildRepairPrompt(input: {
     "ЗАПРЕТ ДОМЫСЛИВАНИЯ И ОТСЕБЯТИНЫ: не приписывай исходнику новые выводы, оценки, метафоры или морализаторские концовки, которых нет в ORIGINAL SOURCE JSON. Перестраивай ТОЛЬКО синтаксис, длину фраз, связки и пунктуацию существующего смысла (и не ставь запятую перед открывающей скобкой «, (...)»).",
     "Сохраняй отрицание, субъект, объект, модальность, условия, оговорки, причинные и временные связи, цитаты и атрибуцию.",
     "КРИТИЧЕСКОЕ ПРАВИЛО: никогда не «исправляй» в сторону школьной/литературной нормы опечатки, грамматические несогласования и разрежённую пунктуацию (например, отсутствие запятых), если они отражают пропорциональный перенос манеры донора; намеренные особенности донора не подлежат нормализации.",
+    "НЕ УЛУЧШАЙ АВТОРСКИЙ ПОЧЕРК: не заменяй донорскую тяжеловесность лёгкой и гладкой фразой; не устраняй характерные повторы, необычный порядок слов, отвлечённо-именные обороты, причастные конструкции и шероховатую сочетаемость, если подобные явления подтверждаются донором. Не делай все предложения одинаково правильными, короткими или плавными. Сохраняй неравномерность и частоту таких особенностей примерно на уровне донора. Правь только конкретное отклонение кандидата от донора, а не саму авторскую манеру; при сомнении не применяй патч.",
     "ЗАЩИТА НЕПРИКАСАЕМЫХ ЭЛЕМЕНТОВ: никогда не искажай буквами, опечатками или чуждыми знаками имена собственные, числа, даты, проценты, цитаты и ключевые термины из исходного текста; переносы шероховатостей и повторов допустимы только на обычные слова, связки и синтаксические стыки.",
     "АНТИ-ШТАМП ПРИ ПРАВКЕ: убирай нейросетевые и канцелярские клише («важно отметить», «стоит подчеркнуть», «играет ключевую роль», «в современном мире», «подводя итог»), если они не свойственны донору и не меняют смысла.",
     "Верни только JSON-массив объектов {issueId, expectedText, replacement}. expectedText обязан дословно совпадать с полным фрагментом соответствующего замечания.",
@@ -191,58 +192,81 @@ export async function repairCandidateSurgically(input: {
   const issueById = new Map(actionable.map((issue) => [issue.id, issue]));
   const seen = new Set<string>();
   const patches: Array<RepairPatch & { span: TextSpan }> = [];
+  const patchWarnings: string[] = [];
+  const normalizePatchAnchor = (value: string) => value.replace(/\s+/gu, " ").trim();
+
+  // A single malformed or stale model patch must not abort the entire repair
+  // cycle. Only patches anchored to the critic's exact, verified candidate span
+  // are eligible; whitespace-only serialization differences are tolerated.
   for (const rawPatch of parsed) {
     if (!rawPatch || typeof rawPatch !== "object" || Array.isArray(rawPatch)) {
-      throw new Error("Repair patch must be an object.");
+      patchWarnings.push("Пропущена некорректная запись патча: ожидался объект.");
+      continue;
     }
     const patch = rawPatch as Record<string, unknown>;
-    if (typeof patch.issueId !== "string" || seen.has(patch.issueId)) {
-      throw new Error("Repair patch issueId must be unique.");
+    if (typeof patch.issueId !== "string" || !patch.issueId.trim() || seen.has(patch.issueId)) {
+      patchWarnings.push("Пропущен патч с отсутствующим или повторным issueId.");
+      continue;
     }
     seen.add(patch.issueId);
     const issue = issueById.get(patch.issueId);
     if (!issue || !spanIsExact(issue.outputSpan, input.candidateText)) {
-      throw new Error(`Repair patch references an unknown issue or stale span: ${patch.issueId}.`);
+      patchWarnings.push(`Патч ${patch.issueId} пропущен: замечание неизвестно или его точный фрагмент устарел.`);
+      continue;
     }
-    if (typeof patch.expectedText !== "string" || patch.expectedText !== issue.outputSpan.text) {
-      throw new Error(`Repair patch does not match the exact critic span: ${patch.issueId}.`);
+    if (typeof patch.expectedText !== "string" ||
+        normalizePatchAnchor(patch.expectedText) !== normalizePatchAnchor(issue.outputSpan.text)) {
+      patchWarnings.push(`Патч ${patch.issueId} пропущен: текстовый якорь не совпадает с точным фрагментом критика.`);
+      continue;
     }
     if (typeof patch.replacement !== "string" || !patch.replacement.trim() ||
         patch.replacement.length > options.maxReplacementChars) {
-      throw new Error(`Repair patch replacement is empty or too long: ${patch.issueId}.`);
+      patchWarnings.push(`Патч ${patch.issueId} пропущен: замена пуста или превышает допустимый размер.`);
+      continue;
     }
     patches.push({
       issueId: patch.issueId,
-      expectedText: patch.expectedText,
+      expectedText: issue.outputSpan.text,
       replacement: patch.replacement,
       span: issue.outputSpan,
     });
   }
 
   patches.sort((a, b) => a.span.start - b.span.start);
-  for (let index = 1; index < patches.length; index++) {
-    if (patches[index - 1].span.end > patches[index].span.start) {
-      throw new Error("Overlapping repair patches are not allowed.");
+  const nonOverlappingPatches: Array<RepairPatch & { span: TextSpan }> = [];
+  for (const patch of patches) {
+    const previous = nonOverlappingPatches[nonOverlappingPatches.length - 1];
+    if (previous && previous.span.end > patch.span.start) {
+      patchWarnings.push(`Патч ${patch.issueId} пропущен: его фрагмент пересекается с другим разрешённым патчем.`);
+      continue;
     }
+    nonOverlappingPatches.push(patch);
   }
 
   let repairedText = input.candidateText;
-  for (const patch of [...patches].sort((a, b) => b.span.start - a.span.start)) {
+  const appliedPatches: Array<RepairPatch & { span: TextSpan }> = [];
+  for (const patch of [...nonOverlappingPatches].sort((a, b) => b.span.start - a.span.start)) {
+    // Offsets and expected text both come from the unchanged candidate and
+    // the validated critic report, never from model-supplied coordinates.
     if (repairedText.slice(patch.span.start, patch.span.end) !== patch.expectedText) {
-      throw new Error("Candidate changed while repair patches were being applied.");
+      patchWarnings.push(`Патч ${patch.issueId} не применён: проверка точного фрагмента не пройдена.`);
+      continue;
     }
     repairedText = repairedText.slice(0, patch.span.start) +
       patch.replacement + repairedText.slice(patch.span.end);
+    appliedPatches.push(patch);
+  }
+
+  if (appliedPatches.length < actionable.length) {
+    patchWarnings.push("Не все замечания исправлены: оставшиеся фрагменты требуют повторного критического анализа или ручной проверки.");
   }
 
   return {
-    applied: patches.length > 0,
+    applied: repairedText !== input.candidateText,
     originalFingerprint,
     repairedText,
-    patchesApplied: patches.length,
-    patches: patches.map(({ issueId, expectedText, replacement }) => ({ issueId, expectedText, replacement })),
-    warnings: patches.length < actionable.length
-      ? ["Исправлены не все замечания: оставшиеся фрагменты требуют повторного критического анализа или ручной проверки."]
-      : [],
+    patchesApplied: appliedPatches.length,
+    patches: appliedPatches.map(({ issueId, expectedText, replacement }) => ({ issueId, expectedText, replacement })),
+    warnings: [...new Set(patchWarnings)],
   };
 }

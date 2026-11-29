@@ -74,6 +74,8 @@ export interface DnaDiagnostics40Input {
     warnings?: readonly string[];
     candidates?: ReadonlyArray<{
       candidateId?: string;
+      /** Exact final text bound to this candidate evaluation; prevents stale diagnostics from another candidate. */
+      finalText?: string;
       repaired?: boolean;
       repairPassed?: boolean;
       warnings?: readonly string[];
@@ -752,25 +754,43 @@ export function buildDnaDiagnostics40(input: DnaDiagnostics40Input): DnaDiagnost
     codeHint: "promptgpt-v2/style/styleDNAAnalyzer.ts и promptgpt-v2/critic/styleCritic.ts",
   });
 
-  const dCommas = per100(donorProfile, "punctuation.comma");
-  const rCommas = per100(resultProfile, "punctuation.comma");
-  const isSparseDonorCommas = dCommas < 7.0;
-  const commaNormalizedUp = isSparseDonorCommas && rCommas > dCommas + 3.0;
-  const p24Score = commaNormalizedUp ? 42 : computeRateSimilarityScore(dCommas, rCommas, 3.2);
+  const anomalySpecs: Array<[string, string, number, number]> = [
+    ["syntax.punctuation-quirks", "пунктуационные шероховатости", 0.06, 0.5],
+    ["lexical.adjacent-repeat", "смежные повторы/опечатки", 0.15, 0.5],
+    ["lexical.nearby-repeat", "близкие лексические повторы", 1.0, 0.35],
+  ];
+  const anomalyComparisons = anomalySpecs.map(([featureId, label, absoluteTolerance, relativeTolerance]) => {
+    const donorRate = getFeatureRate(donorProfile, featureId);
+    const sourceRate = getFeatureRate(sourceProfile, featureId);
+    const resultRate = getFeatureRate(resultProfile, featureId);
+    const tolerance = Math.max(absoluteTolerance, donorRate * relativeTolerance);
+    return {
+      featureId,
+      label,
+      donorRate,
+      sourceRate,
+      resultRate,
+      score: computeRateSimilarityScore(donorRate, resultRate, tolerance),
+    };
+  });
+  const p24Score = anomalyComparisons.reduce((sum, item) => sum + item.score, 0) / Math.max(1, anomalyComparisons.length);
+  const anomalySummary = anomalyComparisons
+    .map((item) => `${item.label}: донор ${item.donorRate.toFixed(3)}, результат ${item.resultRate.toFixed(3)}`)
+    .join("; ");
   pushParam({
     id: "irregularity-preservation",
     category: "punctuation-flaws",
-    name: "Сохранение донорской плотности запятых",
-    donorValue: isSparseDonorCommas ? `редк. запятые (${dCommas.toFixed(1)}/100)` : `норм. (${dCommas.toFixed(1)}/100)`,
-    sourceValue: `${per100(sourceProfile, "punctuation.comma").toFixed(1)}/100`,
-    resultValue: `${rCommas.toFixed(1)}/100`,
-    targetRule: "сопоставимая частота запятых; прочие ошибки отдельно не классифицируются",
+    name: "Сохранение ошибок и шероховатостей донора",
+    donorValue: anomalyComparisons.map((item) => item.donorRate.toFixed(3)).join(" / "),
+    sourceValue: anomalyComparisons.map((item) => item.sourceRate.toFixed(3)).join(" / "),
+    resultValue: anomalyComparisons.map((item) => item.resultRate.toFixed(3)).join(" / "),
+    targetRule: "учитываются только пунктуационные шероховатости и два вида повторов; орфографические и грамматические ошибки отдельно не классифицируются",
     status: statusFromScore(p24Score),
     score: p24Score,
-    diagnosis: commaNormalizedUp
-      ? "Текст «причёсан» по школьной норме запятых вопреки разрежённому донору. Орфографические и грамматические отклонения этим показателем не измеряются."
-      : "Плотность запятых близка к донору; орфографические и грамматические отклонения этим показателем не измеряются.",
-    codeHint: "promptgpt-v2/repair/surgicalRepair.ts и promptgpt-v2/repair/semanticRestoration.ts",
+    diagnosis: p24Score >= 72
+      ? `Донорские шероховатости и повторы перенесены в сопоставимой пропорции. ${anomalySummary}`
+      : `Частоты донорских шероховатостей не совпадают: часть могла быть исправлена или избыточно добавлена. ${anomalySummary}`,
+    codeHint: "promptgpt-v2/style/styleDNAAnalyzer.ts, styleDNAScorer.ts и critic/styleCritic.ts",
   });
 
   // --- 25..32: SYNTAX & VOICE ---
@@ -889,8 +909,15 @@ export function buildDnaDiagnostics40(input: DnaDiagnostics40Input): DnaDiagnost
   const v2 = input.v2Response ?? null;
   const legacy = input.legacyMeta ?? null;
   const candidates: NonNullable<NonNullable<DnaDiagnostics40Input["v2Response"]>["candidates"]> = v2?.candidates ?? [];
+  const requestedCandidateId = v2?.selectedCandidateId || v2?.bestAvailableCandidateId;
   const activeCandidate =
-    candidates.find((c) => c.candidateId === (v2?.selectedCandidateId || v2?.bestAvailableCandidateId)) ?? candidates[0];
+    candidates.find((c) => c.candidateId === requestedCandidateId && c.finalText === resultText) ??
+    candidates.find((c) => c.finalText === resultText);
+  if (v2 && !activeCandidate) {
+    profileWarnings.push(
+      "Не найден кандидат с точным совпадением finalText и resultText. Семантические показатели и этапы не подставляются из другого кандидата."
+    );
+  }
   const steps: NonNullable<(typeof candidates)[number]["diagnosticSteps"]> = activeCandidate?.diagnosticSteps ?? [];
   const stepMap = new Map<string, (typeof steps)[number]>(steps.map((s) => [s.stage ?? "", s] as const));
   const finalEval = activeCandidate?.finalEvaluation ?? activeCandidate?.initial;
@@ -926,22 +953,32 @@ export function buildDnaDiagnostics40(input: DnaDiagnostics40Input): DnaDiagnost
     codeHint: "promptgpt-v2/application/styleTransferService.ts и server.ts (cooldown/timeout)",
   });
 
-  const timedSteps = steps.filter((s: (typeof steps)[number]) => typeof s.durationMs === "number" && s.durationMs > 0);
+  // Bottleneck analysis must include every attempted candidate, not only the
+  // selected one: a rejected first candidate may have consumed most of the run.
+  const timedSteps = candidates.flatMap((candidate) =>
+    (candidate.diagnosticSteps ?? [])
+      .filter((step) => typeof step.durationMs === "number" && step.durationMs > 0)
+      .map((step) => ({ ...step, candidateId: candidate.candidateId })),
+  );
   const slowestStep = [...timedSteps].sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))[0];
-  const stepTimeSum = timedSteps.reduce((acc: number, s: (typeof steps)[number]) => acc + (s.durationMs ?? 0), 0);
+  const stepTimeSum = timedSteps.reduce((acc, step) => acc + (step.durationMs ?? 0), 0);
   const slowestSharePct = slowestStep && stepTimeSum > 0 ? ((slowestStep.durationMs ?? 0) / stepTimeSum) * 100 : 0;
-  const p34Status: DiagnosticParamStatus = !slowestStep ? "na" : slowestSharePct > 70 && (slowestStep.durationMs ?? 0) > 40_000 ? "warn" : "ok";
+  const p34Status: DiagnosticParamStatus = !slowestStep
+    ? "na"
+    : (slowestStep.durationMs ?? 0) > 45_000 || (slowestSharePct > 70 && (slowestStep.durationMs ?? 0) > 25_000)
+      ? "warn"
+      : "ok";
   pushParam({
     id: "bottleneck-stage",
     category: "pipeline-health",
     name: "Узкий этап по времени (Bottleneck)",
     donorValue: "—",
     sourceValue: "—",
-    resultValue: slowestStep ? `${slowestStep.stage}: ${formatMs(slowestStep.durationMs)} (${slowestSharePct.toFixed(0)}%)` : "нет данных этапов",
+    resultValue: slowestStep ? `${slowestStep.stage} · ${slowestStep.candidateId}: ${formatMs(slowestStep.durationMs)} (${slowestSharePct.toFixed(0)}% учтённого времени этапов)` : "нет данных этапов",
     targetRule: "сбалансированное время этапов",
     status: p34Status,
     score: !slowestStep ? 0 : p34Status === "ok" ? 90 : 58,
-    diagnosis: slowestStep ? `Больше всего времени занял этап «${slowestStep.stage}».` : "Поэтапная телеметрия недоступна (стек v1 или без этапов).",
+    diagnosis: slowestStep ? `Самый долгий этап — «${slowestStep.stage}» у ${slowestStep.candidateId}. Учтены этапы всех кандидатов, включая отклонённые попытки.` : "Поэтапная телеметрия недоступна (стек v1 или без этапов).",
     codeHint: "promptgpt-v2/application/styleTransferService.ts и promptgpt-v2/application/createGeminiService.ts",
   });
 

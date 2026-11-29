@@ -5,6 +5,7 @@ on:
     paths:
       - "promptgpt-v2/**"
       - "shared/**"
+      - "server/**"
       - "server.ts"
       - "src/**"
       - ".env.example"
@@ -17,6 +18,7 @@ on:
     paths:
       - "promptgpt-v2/**"
       - "shared/**"
+      - "server/**"
       - "server.ts"
       - "src/**"
       - ".env.example"

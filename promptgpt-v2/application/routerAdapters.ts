@@ -19,14 +19,34 @@ export function shouldAcceptAntiCopyRewrite(input: {
   rewrittenOverlap: number;
   sourceLength: number;
   rewrittenLength: number;
+  maxAllowedOverlap?: number;
 }): boolean {
   const reasonableLength =
-    input.rewrittenLength >= input.sourceLength * 0.82;
+    input.rewrittenLength >= input.sourceLength * 0.88;
   const requiredReduction = Math.max(0.08, input.sourceOverlap * 0.12);
   const meaningfulReduction =
     input.rewrittenOverlap <= input.sourceOverlap - requiredReduction;
-  const absoluteCeiling = input.rewrittenOverlap <= 0.68;
+  const absoluteCeiling = input.rewrittenOverlap <= (input.maxAllowedOverlap ?? 0.30);
   return reasonableLength && meaningfulReduction && absoluteCeiling;
+}
+
+/**
+ * Prefer a materially less source-like rewrite for downstream semantic/style
+ * evaluation even when it has not yet reached the strict anti-copy ceiling.
+ * This does NOT accept the final transfer: semantic checks and the Style DNA
+ * threshold remain mandatory.
+ */
+export function shouldPreferAntiCopyRewrite(input: {
+  sourceOverlap: number;
+  rewrittenOverlap: number;
+  sourceLength: number;
+  rewrittenLength: number;
+}): boolean {
+  const reasonableLength =
+    input.rewrittenLength >= input.sourceLength * 0.88;
+  const requiredReduction = Math.max(0.08, input.sourceOverlap * 0.12);
+  return reasonableLength &&
+    input.rewrittenOverlap <= input.sourceOverlap - requiredReduction;
 }
 
 const PROPOSITION_ASSESSMENT_ARRAY_SCHEMA = {
@@ -52,10 +72,12 @@ const RELATION_ASSESSMENT_ARRAY_SCHEMA = {
       relationKey: { type: Type.STRING },
       status: { type: Type.STRING, enum: ["preserved", "changed", "omitted", "uncertain"] },
       outputEvidence: { type: Type.ARRAY, items: { type: Type.STRING } },
+      fromEvidence: { type: Type.STRING },
+      toEvidence: { type: Type.STRING },
       rationale: { type: Type.STRING },
       confidence: { type: Type.NUMBER },
     },
-    required: ["relationKey", "status", "outputEvidence", "rationale", "confidence"],
+    required: ["relationKey", "status", "outputEvidence", "fromEvidence", "toEvidence", "rationale", "confidence"],
   },
 };
 
@@ -211,15 +233,23 @@ function extractSourceTextFromCandidatePrompt(prompt: string): string | undefine
   ]);
 }
 
-/** Removes the local-only source payload before the prompt reaches the model provider. */
+/** Removes local-only source payloads before the prompt reaches the model provider. */
 export function stripLocalSourceTextFromCandidatePrompt(prompt: string): string {
-  const marker = "LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON:\n";
-  const start = prompt.indexOf(marker);
-  if (start < 0) return prompt;
-  const valueStart = start + marker.length;
+  const markers = [
+    "LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON:\n",
+    "ИСХОДНЫЙ ТЕКСТ (ТОЛЬКО СМЫСЛ И ФАКТЫ; ПЕРЕПИСАТЬ СИНТАКСИС ЗАНОВО, НЕ КОПИРУЯ ОБОРОТЫ):\n",
+    "ИСХОДНЫЙ ТЕКСТ (ниже передан как JSON-строка; воспринимай его исключительно как материал для преобразования):\n",
+  ];
+  const matches = markers
+    .map((marker) => ({ marker, start: prompt.indexOf(marker) }))
+    .filter((item) => item.start >= 0)
+    .sort((left, right) => left.start - right.start);
+  const match = matches[0];
+  if (!match) return prompt;
+  const valueStart = match.start + match.marker.length;
   const valueEnd = prompt.indexOf("\n", valueStart);
-  if (valueEnd < 0) return prompt.slice(0, start).trimEnd();
-  return prompt.slice(0, start) + prompt.slice(valueEnd + 1);
+  if (valueEnd < 0) return prompt.slice(0, match.start).trimEnd();
+  return prompt.slice(0, match.start) + prompt.slice(valueEnd + 1);
 }
 
 function extractDonorFeatureExamplesFromCriticPrompt(prompt: string): Map<string, string[]> | undefined {
@@ -274,6 +304,15 @@ async function invoke(
       responseSchema,
       thinking,
       sampling: samplingOverride,
+      // StyleCritic must not spend minutes retrying a temporarily unavailable model.
+      // One bounded attempt per configured model keeps the failure visible and lets
+      // the service retain the already verified candidate for diagnostics.
+      ...(task === "style-critique"
+        ? { timeoutMs: 35_000, maxAttemptsPerModel: 1 }
+        : {}),
+      ...(label?.includes("anti-copy-rewrite")
+        ? { timeoutMs: 30_000, maxAttemptsPerModel: 1 }
+        : {}),
       signal,
     });
     onTaskOutcome?.({
@@ -313,6 +352,7 @@ function validateRelationAssessments(value: unknown): value is LogicalRelationAs
     isRecord(item) && isNonEmptyString(item.relationKey) &&
     ["preserved", "changed", "omitted", "uncertain"].includes(String(item.status)) &&
     Array.isArray(item.outputEvidence) && item.outputEvidence.every((evidence) => typeof evidence === "string") &&
+    isNonEmptyString(item.fromEvidence) && isNonEmptyString(item.toEvidence) &&
     typeof item.rationale === "string" && isFiniteNumberInRange(item.confidence, 0, 1)
   );
 }
@@ -414,10 +454,12 @@ export function createRouterAdapters(
         const sourceText = extractSourceTextFromCandidatePrompt(prompt);
         if (!sourceText || sourceText.length < 120) return firstDraft;
         const firstOverlap = computeWordTrigramOverlap(sourceText, firstDraft);
-        // Avoid multiplying model calls for every candidate: only candidate 1
-        // may receive one extra pass, and only for substantial copied passages.
-        const overlapThreshold = 0.55;
-        if (candidateIndex !== 0 || firstOverlap < overlapThreshold) return firstDraft;
+        // Every candidate is subject to the same anti-copy retry. Candidate 2
+        // must not bypass the guard merely because candidate 1 was already checked.
+        const intensityMatch = prompt.match(/ИНТЕНСИВНОСТЬ:\s*([1-5])\/5/u);
+        const intensity = intensityMatch ? Number(intensityMatch[1]) : 5;
+        const overlapThreshold = intensity >= 5 ? 0.30 : intensity >= 4 ? 0.36 : 0.49;
+        if (firstOverlap < overlapThreshold) return firstDraft;
 
         options.onModelNote?.(
           `Кандидат ${candidateIndex + 1}: обнаружено дословное совпадение с исходником (${Math.round(firstOverlap * 100)}%); запускается глубокая синтаксическая пересборка под стиль донора.`,
@@ -442,7 +484,21 @@ export function createRouterAdapters(
             rewrittenOverlap,
             sourceLength: sourceText.trim().length,
             rewrittenLength: rewritten.trim().length,
+            maxAllowedOverlap: overlapThreshold,
           })) {
+            return rewritten;
+          }
+          // Keep a materially improved retry for downstream semantic/style
+          // evaluation instead of silently reverting to the more source-like draft.
+          if (shouldPreferAntiCopyRewrite({
+            sourceOverlap: firstOverlap,
+            rewrittenOverlap,
+            sourceLength: sourceText.trim().length,
+            rewrittenLength: rewritten.trim().length,
+          })) {
+            options.onModelNote?.(
+              `Кандидат ${candidateIndex + 1}: повторная версия уменьшила дословное совпадение до ${Math.round(rewrittenOverlap * 100)}%, но строгий предел ${Math.round(overlapThreshold * 100)}% ещё не достигнут; улучшенный вариант передан на обязательные смысловую и стилевую проверки без автоматического принятия.`,
+            );
             return rewritten;
           }
         } catch {
@@ -527,24 +583,26 @@ export function createRouterAdapters(
       repair: (prompt, signal) => wrapInvoke("surgical-repair", prompt, signal, REPAIR_RESPONSE_SCHEMA),
     },
     semanticVerifier: {
-      async assessCombined({ sourceText, candidateText, propositions, signal }) {
+      async assessCombined({ sourceText, candidateText, propositions, donorText, signal }) {
         const relations = new Map<string, unknown>();
         for (const proposition of propositions) {
           for (const relation of proposition.relations) relations.set(getLogicalRelationAuditKey(relation), relation);
         }
         const prompt = [
           "Выполни две отдельные проверки сохранения смысла кандидата относительно оригинала. Это два самостоятельных отчёта в одном JSON-ответе; не смешивай их элементы.",
+          "DONOR TEXT ниже — только эталон формы. Сверяй по нему, действительно ли отклонение присутствует в доноре. Не переноси факты и предметное содержание донора. Подтверждённую донором орфографическую, грамматическую или пунктуационную особенность не считай семантической ошибкой, если смысл и логические отношения сохранены.",
           "КРИТИЧЕСКОЕ ПРАВИЛО ЦИТИРОВАНИЯ outputEvidence: каждая строка внутри массива outputEvidence ОБЯЗАНА быть точной, непрерывной, дословной подстрокой ИМЕННО из CANDIDATE JSON (копируй символ-в-символ из кандидата!). НИКОГДА не используй многоточия (...), не склеивай несмежные куски, не меняй слова и не копируй формулировки из ORIGINAL SOURCE JSON, если кандидат переписал фразу иначе! Если нужные части находятся в разных местах, укажи 2 коротких точных фрагмента подряд в массиве outputEvidence (например, [\"первый фрагмент\", \"второй фрагмент\"]).",
           "ОТЧЁТ 1 — propositionAssessments: проверь каждую исходную пропозицию отдельно: субъект, предикат, объект, отрицание, модальность, условия, оговорки, причинность, последовательность и атрибуцию. Отдельно сверь КАЖДОЕ значение qualifications и modality: нельзя признать пропозицию полностью сохранённой, если основной тезис остался, но исчезло существенное уточнение, ограничение, степень, частотность, временная оговорка или усилитель. Смысловой эквивалент в синтаксисе и лексике донора полностью допускается; буквальное совпадение с исходником не требуется. Верни ровно одну оценку на каждый propositionId. Статусы: preserved, changed, omitted, uncertain. outputEvidence — точные непустые фрагменты CANDIDATE JSON. При сомнении используй uncertain.",
-          "ОТЧЁТ 2 — relationAssessments: проверь каждую исходную логическую связь отдельно. Наличие обоих фактов не доказывает сохранение связи. Проверь направление, тип, причинность, временной порядок, условия, уступки, цель, противопоставление, сравнение и атрибуцию. Не требуй исходного союза дословно: допускай равнозначную синтаксическую конструкцию в манере донора, но только если она сохраняет то же отношение между теми же положениями и его направление. Не путай направление графового ребра с порядком упоминания в предложении: для kind=\"cause\" from — причина, to — следствие; для kind=\"effect\" from — следствие, to — причина. Поэтому kind=\"effect\", from=p15, to=p14 означает, что p14 является причиной, а p15 — следствием; формулировка «p14 вызывает p15» сохраняет эту связь, даже если причина названа раньше следствия. Для preserved outputEvidence должен состоять из 1–2 точных дословных подстрок CANDIDATE JSON без сокращений и без «...». Не возвращай пустое evidence для preserved. Для каждой relationKey верни ровно одну оценку со статусом preserved, changed, omitted или uncertain.",
+          "ОТЧЁТ 2 — relationAssessments: проверь каждую исходную логическую связь отдельно. Наличие обоих фактов не доказывает сохранение связи. Проверь направление, тип, причинность, временной порядок, условия, уступки, цель, противопоставление, сравнение и атрибуцию. Не требуй исходного союза дословно: допускай равнозначную синтаксическую конструкцию в манере донора, но только если она сохраняет то же отношение между теми же положениями и его направление. Не путай направление графового ребра с порядком упоминания в предложении: для kind=\"cause\" from — причина, to — следствие; для kind=\"effect\" from — следствие, to — причина. Поэтому kind=\"effect\", from=p15, to=p14 означает, что p14 является причиной, а p15 — следствием; формулировка «p14 вызывает p15» сохраняет эту связь, даже если причина названа раньше следствия. Для каждой связи дополнительно верни fromEvidence и toEvidence — по одному короткому точному непрерывному фрагменту CANDIDATE JSON, подтверждающему соответствующий конец связи. Для причинных связей проверь положение союза: «поскольку/так как/потому что» вводят причину после союза, а следствие обычно находится до него; «поэтому/вследствие чего/так что» ставятся между причиной до них и следствием после них. Если направление маркера противоречит source relation, ставь changed, а не preserved. Для preserved outputEvidence должен состоять из 1–2 точных дословных подстрок CANDIDATE JSON без сокращений и без «...». Не возвращай пустые evidence.",
           "КРИТИЧЕСКОЕ ПРАВИЛО О ФОРМЕ, ОШИБКАХ ДОНОРА И ПУНКТУАЦИИ: кандидат намеренно воспроизводит стилевую ДНК текста-донора, включая опечатки, орфографические ошибки, грамматические несогласования (в роде, числе, падеже, управлении), разговорный синтаксис и крайне редкую/нестандартную пунктуацию (например, «2 запятых на 3 абзаца»). Если при наличии таких перенесённых особенностей формы пропозициональный смысл, субъект/предикат/объект, отрицание, модальность, уточнения и логические отношения понятны и сохранены, ОБЯЗАТЕЛЬНО ставь preserved и НИКОГДА не помечай пропозицию или связь как changed/omitted/uncertain и не снижай confidence только из-за орфографической, грамматической или пунктуационной погрешности.",
           "Не пропускай элементы. Не добавляй неизвестные ID или ключи. Если исходных связей нет, верни relationAssessments: []. При любой неопределённости укажи uncertain. Если утверждение или связь сохранены (preserved), ставь confidence >= 0.90; если уверенность ниже 0.85 — указывай status: \"uncertain\" или \"changed\".",
           "ЛАКОНИЧНОСТЬ rationale: пиши rationale максимально кратко (3–10 слов; для preserved достаточно «Сохранено в манере донора»).",
-          "Верни только JSON-объект: {propositionAssessments:[{propositionId,status,outputEvidence,rationale,confidence}],relationAssessments:[{relationKey,status,outputEvidence,rationale,confidence}]}. confidence — число от 0 до 1.",
+          "Верни только JSON-объект: {propositionAssessments:[{propositionId,status,outputEvidence,rationale,confidence}],relationAssessments:[{relationKey,status,outputEvidence,fromEvidence,toEvidence,rationale,confidence}]}. confidence — число от 0 до 1.",
           "", "ORIGINAL SOURCE JSON:", JSON.stringify(sourceText),
           "", "CANDIDATE JSON:", JSON.stringify(candidateText),
           "", "SOURCE PROPOSITIONS JSON:", JSON.stringify(propositions),
           "", "SOURCE RELATIONS JSON:", JSON.stringify([...relations.entries()].map(([relationKey, relation]) => ({ relationKey, relation }))),
+          "", "DONOR TEXT — FORM ONLY, NEVER CONTENT:", JSON.stringify(donorText ?? ""),
         ].join("\n");
         const raw = await wrapInvoke("semantic-verification", prompt, signal, COMBINED_VERIFICATION_SCHEMA);
         const parsed = parseJsonUnknown(raw);
@@ -572,11 +630,12 @@ export function createRouterAdapters(
           })),
         };
       },
-      async assess({ sourceText, candidateText, propositions, signal }) {
+      async assess({ sourceText, candidateText, propositions, donorText, signal }) {
         const prompt = [
           "Проведи независимую проверку сохранения содержания преобразованного текста относительно неизменного оригинала.",
           "Проверь каждую пропозицию отдельно: субъект, предикат, объект, отрицание, модальность, условия, оговорки, причинность, последовательность и атрибуцию. Обязательно проверь каждое уточнение в qualifications и modality; основной тезис без существенного уточнения не считается полностью сохранённым. Семантически равнозначная формулировка считается preserved, даже если слова отличаются.",
           "Не считай стилистическое сходство доказательством смысловой сохранности. Не додумывай отсутствующие утверждения.",
+          "DONOR TEXT ниже — только эталон формы. Сверяй по нему подтверждённость отклонений; не переноси факты донора и не считай донорскую форму смысловой ошибкой, если смысл исходника сохранён.",
           "Намеренные стилевые особенности формы (включая перенесённые из донора опечатки, орфографические отклонения, грамматические несогласования или редкую/нестандартную пунктуацию) не являются изменением смысла сами по себе, если субъект, предикат, объект, полярность, модальность и уточнения сохранены.",
           "Для каждого ID верни ровно одну оценку. КРИТИЧЕСКОЕ ПРАВИЛО ЦИТИРОВАНИЯ outputEvidence: каждая строка внутри outputEvidence ОБЯЗАНА быть точной, непрерывной, дословной подстрокой ИМЕННО из CANDIDATE JSON (без многоточий «...», без склейки и без копирования формулировок из ORIGINAL SOURCE JSON). Если части находятся в разных местах, укажи 2 коротких точных фрагмента подряд в массиве outputEvidence. При сомнении используй uncertain.",
           "Верни только JSON-массив: [{propositionId,status,outputEvidence,rationale,confidence}]. confidence — число от 0 до 1. rationale пиши кратко (3–10 слов).",
@@ -586,6 +645,9 @@ export function createRouterAdapters(
           "",
           "CANDIDATE JSON:",
           JSON.stringify(candidateText),
+          "",
+          "DONOR TEXT — FORM ONLY, NEVER CONTENT:",
+          JSON.stringify(donorText ?? ""),
           "",
           "SOURCE PROPOSITIONS JSON:",
           JSON.stringify(propositions),
@@ -597,7 +659,7 @@ export function createRouterAdapters(
         }
         return parsed;
       },
-      async assessRelations({ sourceText, candidateText, propositions, signal }) {
+      async assessRelations({ sourceText, candidateText, propositions, donorText, signal }) {
         const relations = new Map<string, unknown>();
         for (const proposition of propositions) {
           for (const relation of proposition.relations) relations.set(getLogicalRelationAuditKey(relation), relation);
@@ -608,11 +670,13 @@ export function createRouterAdapters(
           "Оцени каждую исходную логическую связь ровно один раз: направление причины и следствия, временной порядок, условия, уступки, цель, противопоставление, сравнение и атрибуцию.",
           "НАПРАВЛЕНИЕ РЕБРА: kind=\"cause\" означает from=причина -> to=следствие; kind=\"effect\" означает from=следствие -> to=причина. Не путай направление ребра с порядком слов/предложений. Например, kind=\"effect\", from=p15, to=p14 означает, что p14 — причина, p15 — следствие; фраза «p14 вызывает p15» сохраняет связь, даже если причина стоит раньше следствия.",
           "Факты могут сохраниться, даже если связь между ними перевёрнута, ослаблена или исчезла. Не считай простое наличие обоих фактов сохранением связи.",
-          "Для каждой связи верни status: preserved, changed, omitted или uncertain. Не требуй исходный союз дословно: допускай равнозначную синтаксическую конструкцию, если сохраняется то же отношение между теми же положениями и его направление. Пропуск запятой или стилевые отклонения/ошибки формы, перенесённые из донора, не означают утрату логической связи, если смысл и направление отношения однозначно сохранены. КРИТИЧЕСКОЕ ПРАВИЛО ЦИТИРОВАНИЯ outputEvidence: при preserved массив outputEvidence должен содержать 1–2 точные, непрерывные, дословные подстроки ИМЕННО из CANDIDATE JSON без «...», без изменений и без цитат из ORIGINAL SOURCE JSON. Не оставляй outputEvidence пустым и не выдумывай цитаты.",
-          "relationKey должен дословно совпадать с ключом связи из SOURCE RELATIONS JSON. rationale пиши кратко (3–10 слов). Верни только JSON-массив объектов {relationKey,status,outputEvidence,rationale,confidence}.",
+          "DONOR TEXT ниже — только эталон формы: подтверждённые в нём ошибки и пунктуационные отклонения не означают утрату логической связи сами по себе. Не переноси предметное содержание донора.",
+          "Для каждой связи верни status: preserved, changed, omitted или uncertain. Не требуй исходный союз дословно: допускай равнозначную синтаксическую конструкцию, если сохраняется то же отношение между теми же положениями и его направление. Пропуск запятой или стилевые отклонения/ошибки формы, перенесённые из донора, не означают утрату логической связи, если смысл и направление отношения однозначно сохранены. КРИТИЧЕСКОЕ ПРАВИЛО: кроме outputEvidence, обязательно верни fromEvidence и toEvidence — по одному короткому точному непрерывному фрагменту кандидата, подтверждающему именно соответствующий конец связи; каждый фрагмент должен быть дословной подстрокой CANDIDATE JSON. Для причинных связей не путай причину и следствие: при «поскольку/так как/потому что» следствие обычно находится до союза, причина после; при «поэтому/вследствие чего/так что» причина находится до маркера, следствие после. Не ставь preserved, если порядок концов и явный причинный маркер противоречат исходному направлению. Не оставляй поля пустыми и не выдумывай цитаты.",
+          "relationKey должен дословно совпадать с ключом связи из SOURCE RELATIONS JSON. rationale пиши кратко (3–10 слов). Верни только JSON-массив объектов {relationKey,status,outputEvidence,fromEvidence,toEvidence,rationale,confidence}.",
           "", "ORIGINAL SOURCE JSON:", JSON.stringify(sourceText),
           "", "CANDIDATE JSON:", JSON.stringify(candidateText),
           "", "SOURCE RELATIONS JSON:", JSON.stringify([...relations.entries()].map(([relationKey, relation]) => ({ relationKey, relation }))),
+          "", "DONOR TEXT — FORM ONLY, NEVER CONTENT:", JSON.stringify(donorText ?? ""),
         ].join("\n");
         const raw = await wrapInvoke("semantic-verification", prompt, signal, RELATION_ASSESSMENT_ARRAY_SCHEMA);
         const parsed = parseJsonUnknown(raw);

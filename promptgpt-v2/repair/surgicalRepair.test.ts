@@ -63,9 +63,11 @@ export async function runSurgicalRepairSelfTests(): Promise<{ passed: number; na
     adapter: { async repair() {
       return JSON.stringify([{ issueId: "issue-1", expectedText: "другой текст", replacement: "новое начало" }]);
     } },
-  }).then(() => false).catch(() => true);
-  assert(invalidPatch, "patch with a mismatched expected span is rejected");
-  names.push("expected-text integrity");
+  });
+  assert(!invalidPatch.applied && invalidPatch.repairedText === candidateText &&
+    invalidPatch.warnings.some((warning) => warning.includes("якорь не совпадает")),
+    "a mismatched model patch is skipped without aborting the whole repair cycle");
+  names.push("skip stale expected-text patch without failing repair");
 
   const fabricatedEvidence = await repairCandidateSurgically({
     sourceText, candidateText, inventory,
@@ -90,13 +92,26 @@ export async function runSurgicalRepairSelfTests(): Promise<{ passed: number; na
     sourceText, candidateText, inventory, criticReport: overlappingReport, donorBaseline: baseline,
     adapter: { async repair() {
       return JSON.stringify([
-        { issueId: "issue-1", expectedText: issue.outputSpan.text, replacement: "Первый" },
+        { issueId: "issue-1", expectedText: issue.outputSpan.text, replacement: "Первый " },
         { issueId: "issue-2", expectedText: candidateText.slice(3, 10), replacement: "второй" },
       ]);
     } },
-  }).then(() => false).catch(() => true);
-  assert(overlap, "overlapping patches are rejected");
-  names.push("overlapping patch rejection");
+  });
+  assert(overlap.applied && overlap.patchesApplied === 1 &&
+    overlap.repairedText.startsWith("Первый ") &&
+    overlap.warnings.some((warning) => warning.includes("пересекается")),
+    "an overlapping patch is skipped while an independent valid patch is still applied");
+  names.push("skip overlapping patch while preserving valid repair");
+
+  const whitespaceEquivalentPatch = await repairCandidateSurgically({
+    sourceText, candidateText, inventory, criticReport: report, donorBaseline: baseline,
+    adapter: { async repair() {
+      return JSON.stringify([{ issueId: "issue-1", expectedText: "Автор", replacement: "И тогда автор" }]);
+    } },
+  });
+  assert(whitespaceEquivalentPatch.applied && whitespaceEquivalentPatch.patchesApplied === 1,
+    "whitespace-only serialization differences are accepted against the critic's exact anchored span");
+  names.push("tolerate whitespace-only expected-span serialization differences");
 
   const validPatches = JSON.stringify([
     { issueId: "issue-1", expectedText: "Автор ", replacement: "И тогда автор " },

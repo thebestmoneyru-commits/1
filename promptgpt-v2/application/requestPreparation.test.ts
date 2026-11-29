@@ -77,12 +77,15 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
     )({ requestId: "attributive-modifier-preservation", sourceText: modifierSource, donorText: donor });
     const extractionPrompt = prompts[0] ?? "";
+    const completenessPrompt = prompts.find((item) => item.includes("ОБЯЗАТЕЛЬНЫЙ КОНТРОЛЬ ОБОСОБЛЕННЫХ ОБОРОТОВ"));
     const interpretationPrompt = prompts.find((item) => item.includes("ОБЯЗАТЕЛЬНО ПРОВЕРЯЙ ПОЛНОТУ ПРИЧАСТНЫХ"));
     assert(
       extractionPrompt.includes("базирующаяся исключительно на материи") &&
       extractionPrompt.includes("Не сокращай такой модификатор до одного наречия") &&
+      completenessPrompt?.includes("sourceSpan и summary сами по себе не доказывают") &&
+      completenessPrompt.includes("неизбежно сталкиваясь") &&
       interpretationPrompt?.includes("утрачено основное отношение/признак"),
-      "extraction and independent interpretation audit prompts must explicitly preserve full participial modifiers rather than isolated adverbs",
+      "extraction, completeness and interpretation audits must preserve full attributive and trailing participial content",
     );
     assert(
       modifierPrepared.inventory.propositions[0]?.qualifications.some((item) =>
@@ -1776,9 +1779,11 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   names.push("non-blocking stopOnAuditFindings preserves unresolved audit warnings without halting preparation");
 
   let unfilteredGenerateCalls = 0;
+  let stableModeCapturedPrompt = "";
   const unfilteredPrepared = await createStyleTransferRequestPreparer(
     {
-      async generate() {
+      async generate(input: { prompt?: string }) {
+        stableModeCapturedPrompt = input.prompt || "";
         unfilteredGenerateCalls += 1;
         if (unfilteredGenerateCalls > 1) {
           throw new Error("unfilteredMode must not invoke completeness, interpretation, or structure audits");
@@ -1795,7 +1800,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     } as unknown as ModelRouter,
     routes,
     { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 }, stopOnAuditFindings: true },
-  )({ requestId: "unfiltered-mode-prep", sourceText: russianSyntaxSplitSource, donorText: donor, unfilteredMode: true });
+  )({ requestId: "unfiltered-mode-prep", sourceText: russianSyntaxSplitSource, donorText: donor, unfilteredMode: true, stableMode: true });
   assert(
     unfilteredGenerateCalls === 1 &&
     unfilteredPrepared.inventory.propositions.length >= 1 &&
@@ -1804,6 +1809,32 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     "unfilteredMode must skip all audits and fall back cleanly even when extracted propositions fail validation",
   );
   names.push("unfilteredMode disables semantic audits and prevents validation halts");
+  assert(!stableModeCapturedPrompt.includes("КРИТИЧЕСКОЕ ПРАВИЛО СОХРАНЕНИЯ ПРИЧАСТНЫХ И АТРИБУТИВНЫХ МОДИФИКАТОРОВ"), "stableMode must omit the latest PR49-only extraction instruction");
+  names.push("stableMode restores the pre-PR49 semantic extraction prompt");
+
+  let currentModeCapturedPrompt = "";
+  await createStyleTransferRequestPreparer(
+    {
+      async generate(input: { prompt?: string }) {
+        currentModeCapturedPrompt = input.prompt || "";
+        return {
+          text: "[]",
+          requestedModel: "test",
+          usedModel: "test",
+          fallbackOccurred: false,
+          attempts: [],
+          warnings: [],
+        };
+      },
+    } as unknown as ModelRouter,
+    routes,
+    { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+  )({ requestId: "current-mode-prompt", sourceText: russianSyntaxSplitSource, donorText: donor, unfilteredMode: true });
+  assert(
+    currentModeCapturedPrompt.includes("КРИТИЧЕСКОЕ ПРАВИЛО СОХРАНЕНИЯ ПРИЧАСТНЫХ И АТРИБУТИВНЫХ МОДИФИКАТОРОВ"),
+    "the default current mode must keep the latest PR49 extraction instruction",
+  );
+  names.push("default current mode retains the PR49 semantic extraction prompt");
 
   const transientUnfilteredTimeoutPrepared = await createStyleTransferRequestPreparer(
     {
