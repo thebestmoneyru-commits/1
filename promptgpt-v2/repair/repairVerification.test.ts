@@ -14,8 +14,10 @@ function corpus(): string {
 
 export function runRepairVerificationSelfTests(): { passed: number; names: string[] } {
   const names: string[] = [];
-  const sourceText = corpus() + " В 1912 году произошло событие.";
-  const text = sourceText;
+  const sourceText = Array.from({ length: 24 }, () =>
+    "Священнослужитель посетил общину и внимательно выслушал людей. После встречи он записал важные обстоятельства."
+  ).join("\n\n") + " В 1912 году произошло событие.";
+  const text = corpus() + " В 1912 году произошло событие.";
   const donorProfile = analyzeStyleDNA(corpus(), {
     minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10,
   });
