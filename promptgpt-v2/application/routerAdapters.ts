@@ -21,11 +21,11 @@ export function shouldAcceptAntiCopyRewrite(input: {
   rewrittenLength: number;
 }): boolean {
   const reasonableLength =
-    input.rewrittenLength >= input.sourceLength * 0.82;
+    input.rewrittenLength >= input.sourceLength * 0.88;
   const requiredReduction = Math.max(0.08, input.sourceOverlap * 0.12);
   const meaningfulReduction =
     input.rewrittenOverlap <= input.sourceOverlap - requiredReduction;
-  const absoluteCeiling = input.rewrittenOverlap <= 0.68;
+  const absoluteCeiling = input.rewrittenOverlap <= 0.30;
   return reasonableLength && meaningfulReduction && absoluteCeiling;
 }
 
@@ -423,10 +423,10 @@ export function createRouterAdapters(
         const sourceText = extractSourceTextFromCandidatePrompt(prompt);
         if (!sourceText || sourceText.length < 120) return firstDraft;
         const firstOverlap = computeWordTrigramOverlap(sourceText, firstDraft);
-        // Avoid multiplying model calls for every candidate: only candidate 1
-        // may receive one extra pass, and only for substantial copied passages.
+        // Every candidate is subject to the same anti-copy retry. Candidate 2
+        // must not bypass the guard merely because candidate 1 was already checked.
         const overlapThreshold = 0.55;
-        if (candidateIndex !== 0 || firstOverlap < overlapThreshold) return firstDraft;
+        if (firstOverlap < overlapThreshold) return firstDraft;
 
         options.onModelNote?.(
           `Кандидат ${candidateIndex + 1}: обнаружено дословное совпадение с исходником (${Math.round(firstOverlap * 100)}%); запускается глубокая синтаксическая пересборка под стиль донора.`,
