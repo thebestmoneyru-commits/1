@@ -116,15 +116,14 @@ export function evaluateCandidate(
       `Донорский образец имеет статус «${input.donorBaseline.profile.status}» (${input.donorBaseline.profile.corpus.words} слов, ${input.donorBaseline.profile.corpus.sentences} предложений); автоматическое подтверждение точности переноса невозможно.`,
     );
   }
-  const formGate = donorStyleIsReliable
-    ? evaluateStyleTransferQualityGate({
-        sourceText: input.sourceText,
-        donorText: input.donorBaseline.donorText ?? "",
-        outputText: input.outputText,
-        styleIntensity: options.styleIntensity,
-      })
-    : { passed: false, requiresDeepRewrite: false, issues: [] as string[] };
-  if (donorStyleIsReliable && !formGate.passed) {
+  const formGate = evaluateStyleTransferQualityGate({
+    sourceText: input.sourceText,
+    donorText: input.donorBaseline.donorText ?? "",
+    outputText: input.outputText,
+    styleIntensity: options.styleIntensity,
+    requireDonorAdoption: donorStyleIsReliable,
+  });
+  if (!formGate.passed) {
     warnings.push(
       "Ключевые показатели переноса формы не пройдены; результат оставлен для проверки: " +
       formGate.issues.join(" "),
@@ -147,7 +146,7 @@ export function evaluateCandidate(
     donorBaselineId: input.donorBaseline.baselineId,
     semanticReport,
     styleReport,
-    requiresDeepRewrite: donorStyleIsReliable && formGate.requiresDeepRewrite,
+    requiresDeepRewrite: formGate.requiresDeepRewrite,
     rejectionReasons,
     warnings,
   };
