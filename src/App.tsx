@@ -2460,11 +2460,50 @@ export default function App() {
         const metricsSnap = Object.fromEntries(
           computePlus40Metrics(outStr, donorText, contentText).map((m) => [m.label, m.value])
         );
+        const preparationMs = Number(data?.preparationDurationMs) || 0;
+        const executionMs = Number(data?.executionDurationMs) || 0;
+        const preparationSteps = preparationMs > 0 ? [{
+          stage: 'Подготовка: смысловая карта, аудиты и профиль донора',
+          status: 'completed' as const,
+          durationMs: preparationMs,
+          detail: 'Время до начала генерации кандидатов; включает извлечение и независимые проверки.',
+        }] : [];
+        const candidateTimingSteps = Array.isArray(data?.candidates)
+          ? data.candidates.flatMap((candidate: any) =>
+              (Array.isArray(candidate?.diagnosticSteps) ? candidate.diagnosticSteps : []).map((step: any) => ({
+                stage: `${candidate.candidateId || 'Кандидат'}: ${step.stage || 'этап'}`,
+                status: step.status === 'completed' ? 'completed' as const
+                  : step.status === 'skipped' ? 'skipped' as const
+                  : step.status === 'failed' ? 'failed' as const : 'warning' as const,
+                durationMs: Number(step.durationMs) || 0,
+                detail: String(step.detail || ''),
+              })),
+            )
+          : [];
+        const modelTimingSteps = Array.isArray(data?.modelCalls)
+          ? data.modelCalls.map((call: any) => ({
+              stage: `Вызов модели ${call.sequence || ''}: ${call.label || call.task || 'этап'}`,
+              status: call.success ? 'completed' as const : 'failed' as const,
+              durationMs: Number(call.durationMs) || 0,
+              detail: `Модель: ${call.usedModel || call.requestedModel || 'неизвестно'}; попыток: ${Array.isArray(call.attempts) ? call.attempts.length : 0}${call.fallbackOccurred ? '; выполнен авто-переход' : ''}${call.error?.message ? '; ошибка: ' + call.error.message : ''}`,
+            }))
+          : [];
+        const timingSteps: ExtendedDiagnosticsLog['steps'] = [
+          ...preparationSteps,
+          ...(executionMs > 0 ? [{
+            stage: 'Исполнение конвейера (все кандидаты)',
+            status: 'completed' as const,
+            durationMs: executionMs,
+            detail: 'Общее время генерации, проверок, восстановления и стилевой правки.',
+          }] : []),
+          ...candidateTimingSteps,
+          ...modelTimingSteps,
+        ];
         const diagLog: ExtendedDiagnosticsLog = {
           operation: 'PromptGPT v2 Pipeline',
           startedAt: startedIso,
           finishedAt: new Date().toISOString(),
-          durationMs: elapsed,
+          durationMs: Number(data?.totalDurationMs) || elapsed,
           model: data?.usedModel || chosenModel,
           status: data?.status === 'accepted' ? 'ok' : 'degraded',
           activeFlags: activeFlagNames,
@@ -2472,14 +2511,12 @@ export default function App() {
           inputChars: donorText.length + contentText.length,
           outputChars: outStr.length,
           warnings: Array.isArray(data?.warnings) ? data.warnings : [],
-          steps: [
-            {
-              stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
-              status: data?.status === 'accepted' || data?.status === 'needs-review' ? 'completed' : 'warning',
-              durationMs: elapsed,
-              detail: `Статус: ${data?.status || 'неизвестен'}; интенсивность ${v2StyleIntensity}/5; модель ${data?.usedModel || chosenModel}`,
-            },
-          ],
+          steps: timingSteps.length ? timingSteps : [{
+            stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
+            status: data?.status === 'accepted' || data?.status === 'needs-review' ? 'completed' : 'warning',
+            durationMs: Number(data?.totalDurationMs) || elapsed,
+            detail: `Статус: ${data?.status || 'неизвестен'}; интенсивность ${v2StyleIntensity}/5; модель ${data?.usedModel || chosenModel}`,
+          }],
         };
         setDnaDiagnostics(diagLog);
         saveToHistory(
