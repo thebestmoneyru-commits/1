@@ -284,7 +284,7 @@ export async function runStyleCriticSelfTests(): Promise<{ passed: number; names
   assert(
     roughnessPrompt.includes("цель — не литературная гладкость") &&
       roughnessPrompt.includes("тяжеловесность") &&
-      roughnessPrompt.includes("не создавай замечание"),
+      roughnessPrompt.includes("не улучшай текст"),
     "critic prompt must prioritize donor-specific roughness over generic literary polish",
   );
   names.push("donor-specific authorial roughness takes priority over literary polish");
