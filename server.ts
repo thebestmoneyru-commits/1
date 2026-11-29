@@ -317,8 +317,8 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
       'candidate-generation': 'low',
       'style-critique': 'low',
       'surgical-repair': 'low',
-      'semantic-verification': 'medium',
-      'semantic-extraction': 'medium',
+      'semantic-verification': 'low',
+      'semantic-extraction': 'low',
     },
     styleProfiler: {
       analyze: (text) => analyzeStyleDNA(text, V2_ANALYZER_OPTIONS),
@@ -361,7 +361,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
   });
 
   const router = createPreparedStyleTransferApiRouter({
-    buildId: "feature/promptgpt-one-click-stable-mode-2026-11-26@2026-11-29-speed-diagnostics-v2-stage-duration",
+    buildId: "feature/promptgpt-one-click-stable-mode-2026-11-26@2026-11-29-fast-semantic-low-thinking",
     service: v2Runtime.service,
     modelRouter: v2Runtime.router,
     routes: catalog.routes,
@@ -379,7 +379,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
       structureAudit: true,
       skipExtractionInUnfiltered: true,
       extractionTimeoutMs: 45_000,
-      thinking: 'medium',
+      thinking: 'low',
     },
     onError: (error) => console.error('[PROMPTGPT v2 API]', error),
   });
