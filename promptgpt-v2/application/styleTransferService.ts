@@ -936,7 +936,6 @@ export class StyleTransferService {
                     request.semanticPolicy?.minimumAssessmentConfidence ??
                       DEFAULT_SEMANTIC_POLICY.minimumAssessmentConfidence,
                   );
-                  currentStructureReport = restoredStructure;
                   const restoredProfile = this.deps.styleProfiler.analyze(restoredText);
                   const restoredEvaluation = evaluateCandidate(
                     {
@@ -970,6 +969,7 @@ export class StyleTransferService {
                   }
 
                   if (restoredEvaluation.semanticReport.passed) {
+                    currentStructureReport = restoredStructure;
                     const beforeRestScore = currentEvaluation.styleReport.score;
                     const afterRestScore = restoredEvaluation.styleReport.score;
                     stageDeltas.push({
