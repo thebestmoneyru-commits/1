@@ -15,6 +15,7 @@ import { buildDnaDiagnostics40 } from "../style/dnaDiagnostics40";
 import type { StageScoreDelta } from "../style/diagnosticsTypes";
 import { validateLogicalRelationAssessments } from "../semantic/logicalRelationPreservation";
 import { SEMANTIC_VERIFICATION_VERSION } from "../semantic/semanticPreservation";
+import { ModelRouterError } from "../infrastructure/modelRouter";
 import { runCriticRepairPipeline } from "../repair/criticRepairPipeline";
 import { buildSemanticRestorationPrompt } from "../repair/semanticRestoration";
 import type { StyleCriticAdapter } from "../critic/styleCritic";
@@ -93,6 +94,9 @@ async function runWithTimeoutRetry<T>(
     return await fn();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    // ModelRouter already owns bounded retries and model failover. Retrying the
+    // entire routed request here multiplied provider attempts and caused minute-long loops.
+    if (err instanceof ModelRouterError) throw err;
     const retryable =
       !signal?.aborted &&
       /timed out|timeout|500|502|503|504|UNAVAILABLE|OVERLOADED|ECONNRESET|NETWORK|HIGH DEMAND/i.test(msg);
@@ -156,6 +160,16 @@ export class StyleTransferService {
     const styleTargetScore = Math.max(request.criticPolishThreshold ?? 80, minimumStyleScore);
     const trace: TransferTraceEvent[] = [];
     const stagePrompts: StagePromptRecord[] = [];
+    const preparationDurationMs = Math.max(0, request.preparationDurationMs ?? 0);
+    if (preparationDurationMs > 0) {
+      trace.push({
+        stage: "request-preparation",
+        at: startedAt - preparationDurationMs,
+        elapsedMs: 0,
+        durationMs: preparationDurationMs,
+        message: "Извлечение смысловой карты, независимые аудиты и построение донорского профиля.",
+      });
+    }
     const warnings: string[] = [
       ...(request.preparationWarnings ?? []),
       ...(unfilteredMode
@@ -815,6 +829,7 @@ export class StyleTransferService {
                 issue.code === "LOGICAL_RELATION_NOT_PRESERVED",
             );
 
+          let currentStructureReport = structureReport;
           const semanticRestorationStartedAt = this.now();
           if (!initial.semanticReport.passed && hasRestorableDefects) {
             mark(
@@ -921,6 +936,7 @@ export class StyleTransferService {
                     request.semanticPolicy?.minimumAssessmentConfidence ??
                       DEFAULT_SEMANTIC_POLICY.minimumAssessmentConfidence,
                   );
+                  currentStructureReport = restoredStructure;
                   const restoredProfile = this.deps.styleProfiler.analyze(restoredText);
                   const restoredEvaluation = evaluateCandidate(
                     {
@@ -1026,6 +1042,27 @@ export class StyleTransferService {
                   : restorationWarnings.join(" ") || "Попытка восстановления не привела к принятому тексту.",
             durationMs: semanticRestorationDurationMs,
           });
+
+          // The first logical-structure step is the initial check. Append the
+          // post-restoration result so diagnostics report the text actually kept.
+          diagnosticSteps.push(
+            {
+              stage: "semantic-verification",
+              status: currentEvaluation.semanticReport.passed ? "completed" : "failed",
+              detail: "Итоговая проверка после восстановления: " +
+                currentEvaluation.semanticReport.mandatoryPropositionsPreserved + "/" +
+                currentEvaluation.semanticReport.mandatoryPropositionsTotal + " обязательных утверждений; " +
+                (initial.semanticReport.passed ? "первичная проверка тоже пройдена." : "первичная проверка выявила дефекты."),
+            },
+            {
+              stage: "logical-structure",
+              status: currentStructureReport.passed ? "completed" : "failed",
+              detail: currentStructureReport.passed
+                ? "Итоговая проверка логических связей после восстановления пройдена; " +
+                  (structureReport.passed ? "первичная проверка тоже пройдена." : "первичная проверка выявляла разрыв, исправленный восстановлением.")
+                : "Итоговая проверка логических связей не пройдена: " + currentStructureReport.issues.join(" "),
+            },
+          );
 
           const polishThreshold = request.criticPolishThreshold ?? 70;
           const preCriticScore = currentEvaluation.styleReport.score ?? 0;
@@ -1222,6 +1259,17 @@ export class StyleTransferService {
 
             const criticRepairDurationMs = Math.max(0, this.now() - criticRepairStartedAt);
             const finalEvaluation = pipeline.verification.after;
+            diagnosticSteps.push({
+              stage: "semantic-verification",
+              status: finalEvaluation.semanticReport.passed ? "completed" : "failed",
+              detail: "Итоговая независимая проверка после StyleCritic/SurgicalRepair.",
+            }, {
+              stage: "logical-structure",
+              status: pipeline.logicalStructurePassed ? "completed" : "failed",
+              detail: pipeline.logicalStructurePassed
+                ? "Логические связи подтверждены после StyleCritic/SurgicalRepair."
+                : "Логические связи не подтверждены после StyleCritic/SurgicalRepair.",
+            });
             diagnosticSteps.push({
               stage: "style-critic-repair",
               status: pipeline.verificationCompleted ? "completed" : "not-completed",
@@ -1607,8 +1655,18 @@ export class StyleTransferService {
         warnings.push(...modelDiagnostics.warnings);
       }
 
-      const totalDurationMs = Math.max(0, this.now() - startedAt);
+      const executionDurationMs = Math.max(0, this.now() - startedAt);
+      const totalDurationMs = preparationDurationMs + executionDurationMs;
       const chosenOutcome = selected ?? review[0] ?? fallbackOutcome;
+      const preparationModelCalls = request.preparationModelCalls ?? [];
+      const executionModelCalls = modelDiagnostics?.modelCalls ?? [];
+      const allModelCalls = [...preparationModelCalls, ...executionModelCalls]
+        .map((call, index) => ({ ...call, sequence: index + 1 }));
+      const anyModelFallback = Boolean(modelDiagnostics?.fallbackOccurred) ||
+        allModelCalls.some((call) => call.fallbackOccurred);
+      const requestedModel = modelDiagnostics?.requestedModel ?? preparationModelCalls[0]?.requestedModel;
+      const usedModel = modelDiagnostics?.usedModel ??
+        [...preparationModelCalls].reverse().find((call) => call.usedModel)?.usedModel;
       const chosenScore = chosenOutcome?.finalEvaluation.styleReport.score ?? null;
       const chosenPrompt = chosenOutcome?.usedPrompt ?? stagePrompts[0]?.prompt;
       const selectionDiagnostics: SelectionDiagnostics = {
@@ -1663,6 +1721,7 @@ export class StyleTransferService {
               totalDurationMs,
               warnings: [...new Set(warnings)],
               candidates: outcomes,
+              modelCalls: allModelCalls,
             },
           });
         } catch (diagnosticError) {
@@ -1696,15 +1755,15 @@ export class StyleTransferService {
         selectedText: selected?.finalText,
         selectedCandidateId: selected?.candidateId,
         ...(bestAvailableText ? { bestAvailableText, bestAvailableCandidateId } : {}),
-        ...(modelDiagnostics?.requestedModel ? { requestedModel: modelDiagnostics.requestedModel } : {}),
-        ...(modelDiagnostics?.usedModel ? { usedModel: modelDiagnostics.usedModel } : {}),
-        ...(typeof modelDiagnostics?.fallbackOccurred === "boolean"
-          ? { fallbackOccurred: modelDiagnostics.fallbackOccurred }
-          : {}),
+        ...(requestedModel ? { requestedModel } : {}),
+        ...(usedModel ? { usedModel } : {}),
+        fallbackOccurred: anyModelFallback,
+        preparationDurationMs,
+        executionDurationMs,
         totalDurationMs,
         ...(chosenPrompt ? { usedPrompt: chosenPrompt } : {}),
         stagePrompts,
-        ...(modelDiagnostics?.modelCalls ? { modelCalls: modelDiagnostics.modelCalls } : {}),
+        ...(allModelCalls.length ? { modelCalls: allModelCalls } : {}),
         selectionDiagnostics,
         ...(historyEntry ? { historyEntry } : {}),
         sourceFingerprint,
