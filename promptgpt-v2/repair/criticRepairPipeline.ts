@@ -65,6 +65,8 @@ export interface CriticRepairPipelineResult {
   criticReport: StyleCriticReport;
   repairResult: SurgicalRepairResult;
   verification: RepairVerificationReport;
+  /** Final logical relation gate after surgical repair, independent of proposition scoring. */
+  logicalStructurePassed: boolean;
   warnings: string[];
 }
 
@@ -223,6 +225,7 @@ export async function runCriticRepairPipeline(
     criticReport,
     repairResult,
     verification,
+    logicalStructurePassed: afterStructure.passed,
     warnings: [...new Set(warnings)],
   };
 }
