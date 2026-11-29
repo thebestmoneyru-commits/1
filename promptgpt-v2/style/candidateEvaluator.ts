@@ -123,7 +123,7 @@ export function evaluateCandidate(
         outputText: input.outputText,
         styleIntensity: options.styleIntensity,
       })
-    : { passed: false, issues: [] as string[] };
+    : { passed: false, requiresDeepRewrite: false, issues: [] as string[] };
   if (donorStyleIsReliable && !formGate.passed) {
     warnings.push(
       "Ключевые показатели переноса формы не пройдены; результат оставлен для проверки: " +
