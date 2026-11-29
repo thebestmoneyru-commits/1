@@ -250,9 +250,10 @@ const legacyAnalysisRateLimit: express.RequestHandler = (req, res, next) => {
   return next();
 };
 
+// Short donor samples may be explored manually, but are not reliable enough for automatic style acceptance.
 const V2_ANALYZER_OPTIONS = {
-  minWordsForReliableProfile: 60,
-  minSentencesForReliableProfile: 3,
+  minWordsForReliableProfile: 500,
+  minSentencesForReliableProfile: 25,
 };
 
 function buildV2CatalogForModel(preferredModelId: string) {
@@ -295,6 +296,8 @@ function buildV2CatalogForModel(preferredModelId: string) {
       surgicalRepair: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticVerification: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticExtraction: { preferredModel: auxPreferred, fallbackModels: auxFallback },
+      // Independent audits start on the alternate engine, not the extraction engine.
+      semanticAudit: { preferredModel: secondaryModelId, fallbackModels: [preferredModelId] },
     },
   };
 }
@@ -314,8 +317,8 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
       'candidate-generation': 'low',
       'style-critique': 'low',
       'surgical-repair': 'low',
-      'semantic-verification': 'low',
-      'semantic-extraction': 'low',
+      'semantic-verification': 'medium',
+      'semantic-extraction': 'medium',
     },
     styleProfiler: {
       analyze: (text) => analyzeStyleDNA(text, V2_ANALYZER_OPTIONS),
@@ -364,14 +367,14 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
     jobStore: v2JobStore,
     preparation: {
       analyzer: V2_ANALYZER_OPTIONS,
-      requireSufficientDonor: false,
-      stopOnAuditFindings: false,
-      completenessAudit: false,
-      interpretationAudit: false,
-      structureAudit: false,
+      requireSufficientDonor: true,
+      stopOnAuditFindings: true,
+      completenessAudit: true,
+      interpretationAudit: true,
+      structureAudit: true,
       skipExtractionInUnfiltered: true,
       extractionTimeoutMs: 60_000,
-      thinking: 'low',
+      thinking: 'medium',
     },
     onError: (error) => console.error('[PROMPTGPT v2 API]', error),
   });
