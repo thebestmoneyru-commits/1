@@ -536,21 +536,24 @@ export function buildCandidatePrompt(input: {
   );
   // Keep grammatical phrases intact: shuffling Russian word forms destroys
   // case government, agreement and semantic scope before the model can rewrite them.
-  const compactPropositions = input.inventory.propositions.map((item) => ({
-    id: item.id,
-    summary: item.summary,
-    ...(item.subject ? { subjectPhrase: item.subject } : {}),
-    ...(item.predicate ? { predicatePhrase: item.predicate } : {}),
-    ...(item.object ? { objectPhrase: item.object } : {}),
-    polarity: item.polarity,
+  const compactPropositions = input.inventory.propositions.map((item) => {
+    const hasStructuredMeaning = Boolean(item.subject || item.predicate || item.object);
+    return {
+      id: item.id,
+      ...(!hasStructuredMeaning ? { meaningPhrase: item.summary } : {}),
+      ...(item.subject ? { subjectPhrase: item.subject } : {}),
+      ...(item.predicate ? { predicatePhrase: item.predicate } : {}),
+      ...(item.object ? { objectPhrase: item.object } : {}),
+      polarity: item.polarity,
     ...(item.modality ? { modality: { ...item.modality } } : {}),
     ...(item.qualifications.length ? {
       qualifications: item.qualifications.map((q) => ({ kind: q.kind, value: q.value })),
     } : {}),
-    mandatory: item.mandatory,
-  }));
+      mandatory: item.mandatory,
+    };
+  });
   const seenRelations = new Set<string>();
-  const compactRelations: Array<{ kind: string; from: string; to: string; expression?: string }> = [];
+  const compactRelations: Array<{ kind: string; from: string; to: string }> = [];
   for (const prop of input.inventory.propositions) {
     for (const rel of prop.relations) {
       const key = `${rel.kind}|${rel.from}|${rel.to}`;
@@ -560,7 +563,6 @@ export function buildCandidatePrompt(input: {
         kind: rel.kind,
         from: rel.from,
         to: rel.to,
-        ...(rel.expression ? { expression: rel.expression } : {}),
       });
     }
   }
@@ -588,7 +590,7 @@ export function buildCandidatePrompt(input: {
     "ГЛУБОКАЯ ПЕРЕСТРОЙКА БЕЗ МЕХАНИЧЕСКОГО АНТИ-КОПИРОВАНИЯ: не ограничивайся заменой слов и знаков — перестраивай синтаксический каркас, порядок частей, зачины, интонацию и ритм по донору. Не объявляй связку чуждой только потому, что она встречается в исходнике: сверяй её с донорским текстом. Запрещёнными считаются только связки, явно перечисленные в отдельном динамическом списке чуждых донору оборотов; точные термины, факты и логические отношения сохраняй.",
     "ПРИНЦИП НЕЗАВИСИМОГО СОЗДАНИЯ ТЕКСТА: сначала удержи в уме все пропозиции и связи как отдельную смысловую карту, затем напиши новый текст с нуля в синтаксической манере донора. Не используй исходные предложения как готовые заготовки, не повторяй их порядок и границы, не сохраняй характерные цепочки из 3 и более слов, если это не термин, имя, цитата или неизбежное устойчивое выражение. Один исходный тезис можно раскрыть несколькими фразами; несколько тесно связанных тезисов можно соединить в один период. Не меняй сами тезисы и направление связей.",
     "КОНТРОЛЬ РЕЗУЛЬТАТА: косметическая замена союзов, кавычек, тире или отдельных слов при сохранении исходного синтаксического каркаса НЕ считается выполнением задачи. При интенсивности 4–5 должны заметно измениться зачины, границы предложений, порядок частей внутри фраз и способы перехода между тезисами; сходство содержания допустимо, сходство формулировок и каркаса — нет.",
-    `КОНТРОЛЬ ОБЪЁМА: исходник содержит ${sourceWordCount} слов. Ориентир готового текста — 90–115% этого объёма; не превращай аргументацию в конспект и не выбрасывай пояснения, оговорки или переходы ради краткости.`,
+    `КОНТРОЛЬ ОБЪЁМА: исходник содержит ${sourceWordCount} слов. Сохрани сопоставимый объём и все смысловые подробности; не превращай аргументацию в конспект и не выбрасывай пояснения, оговорки или переходы ради краткости.`,
     "СОХРАНЕНИЕ СОДЕРЖАНИЯ И ЛОГИЧЕСКИХ СВЯЗЕЙ: не сокращай исходник в конспект; передай все утверждения, отрицания, уточнения, степень, причины, следствия, условия, числа и имена полностью, сохраняя явную логическую связь между связанными утверждениями даже при перестройке или разбивке фраз.",
     "ЗАПРЕТ ДОМЫСЛИВАНИЯ И ОТСЕБЯТИНЫ: перестраивай синтаксис и форму подачи строго вокруг утверждений исходника. НЕ добавляй от себя новых тезисов, оценок, морализаторских концовок или метафор, которых не было в ИСХОДНОМ ТЕКСТЕ; сохраняй точные ключевые понятия и определения.",
     "ЗАПРЕТ ИНВЕРСИИ ПРИЧИНЫ И СЛЕДСТВИЯ: перенося синтаксические связки и зачины донора, НИКОГДА не меняй местами причину и следствие и не подменяй причинно-следственную связь пояснительной без сохранения смысла причины/следствия!",
