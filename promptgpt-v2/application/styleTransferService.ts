@@ -1713,15 +1713,14 @@ export class StyleTransferService {
             elapsedMs: totalDurationMs,
             v2Response: {
               status,
-              requestedModel: modelDiagnostics?.requestedModel,
-              usedModel: modelDiagnostics?.usedModel,
-              fallbackOccurred: modelDiagnostics?.fallbackOccurred,
+              requestedModel,
+              usedModel,
+              fallbackOccurred: anyModelFallback,
               selectedCandidateId: selected?.candidateId,
               bestAvailableCandidateId,
               totalDurationMs,
               warnings: [...new Set(warnings)],
               candidates: outcomes,
-              modelCalls: allModelCalls,
             },
           });
         } catch (diagnosticError) {
