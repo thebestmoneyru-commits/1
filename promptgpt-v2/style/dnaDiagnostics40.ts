@@ -963,7 +963,11 @@ export function buildDnaDiagnostics40(input: DnaDiagnostics40Input): DnaDiagnost
   const slowestStep = [...timedSteps].sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))[0];
   const stepTimeSum = timedSteps.reduce((acc, step) => acc + (step.durationMs ?? 0), 0);
   const slowestSharePct = slowestStep && stepTimeSum > 0 ? ((slowestStep.durationMs ?? 0) / stepTimeSum) * 100 : 0;
-  const p34Status: DiagnosticParamStatus = !slowestStep ? "na" : slowestSharePct > 70 && (slowestStep.durationMs ?? 0) > 40_000 ? "warn" : "ok";
+  const p34Status: DiagnosticParamStatus = !slowestStep
+    ? "na"
+    : (slowestStep.durationMs ?? 0) > 45_000 || (slowestSharePct > 70 && (slowestStep.durationMs ?? 0) > 25_000)
+      ? "warn"
+      : "ok";
   pushParam({
     id: "bottleneck-stage",
     category: "pipeline-health",
