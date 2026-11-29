@@ -118,6 +118,8 @@ export interface ExtendedDiagnosticsLog {
   durationMs: number;
   model: string;
   status: 'ok' | 'degraded' | 'error';
+  /** Exact server build marker returned by the v2 API for this run. */
+  buildId?: string;
   activeFlags: string[];
   activeShieldsCount: number;
   inputChars: number;
@@ -1522,6 +1524,7 @@ export default function App() {
   });
   const [v2Status, setV2Status] = useState('');
   const [v2Diagnostics, setV2Diagnostics] = useState<any>(null);
+  const [serverBuildId, setServerBuildId] = useState<string | null>(null);
   const [v2QuestionChoices, setV2QuestionChoices] = useState<Record<string, string>>({});
   const [unfilteredMode, setUnfilteredMode] = useState<boolean>(() => {
     try {
@@ -2431,6 +2434,16 @@ export default function App() {
       const elapsed = Number(data?.totalDurationMs) || Math.round(performance.now() - t0);
       setDnaElapsedMs(elapsed);
       setV2Diagnostics(data || null);
+      setServerBuildId(
+        typeof data?.buildId === 'string' && data.buildId.trim()
+          ? data.buildId.trim()
+          : 'BUILD ID НЕ ПОЛУЧЕН'
+      );
+      activeFlagNames.push(
+        typeof data?.buildId === 'string' && data.buildId.trim()
+          ? `Сборка сервера: ${data.buildId.trim()}`
+          : 'Сборка сервера: BUILD ID НЕ ПОЛУЧЕН'
+      );
 
       const outStr =
         typeof data?.selectedText === 'string' && data.selectedText.trim()
@@ -2506,6 +2519,7 @@ export default function App() {
           durationMs: Number(data?.totalDurationMs) || elapsed,
           model: data?.usedModel || chosenModel,
           status: data?.status === 'accepted' ? 'ok' : 'degraded',
+          buildId: typeof data?.buildId === 'string' ? data.buildId : undefined,
           activeFlags: activeFlagNames,
           activeShieldsCount,
           inputChars: donorText.length + contentText.length,
@@ -3002,6 +3016,13 @@ export default function App() {
                 title="Открыта рабочая экспериментальная ветка"
               >
                 feature/promptgpt-one-click-stable-mode-2026-11-26
+              </div>
+              <div
+                data-testid="server-build-id-label"
+                className={`mt-1 inline-flex max-w-full items-center rounded-md border px-2 py-1 text-[10px] font-medium ${serverBuildId && serverBuildId !== 'BUILD ID НЕ ПОЛУЧЕН' ? 'border-sky-500/40 bg-sky-950/60 text-sky-200' : 'border-amber-500/40 bg-amber-950/50 text-amber-200'}`}
+                title="Версия сервера, фактически ответившего на последний запуск PromptGPT v2"
+              >
+                Сервер: {serverBuildId || 'версия ещё не проверена'}
               </div>
             </div>
           </div>
