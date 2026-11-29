@@ -220,7 +220,8 @@ export async function runCriticRepairPipelineSelfTests(): Promise<{ passed: numb
   assert(stalePostRepairPipeline.repairResult.applied, "repair must apply when critic flags an actionable issue");
   assert(stalePostRepairPipeline.finalText !== initialCandidate, "surgical repair must produce modified finalText");
   assert(pipelineAssessCalls === 2, "semantic verifier must re-run against repairedText after modification");
-  assert(stalePostRepairPipeline.verification.before.semanticReport.passed, "initial evidence was valid before repair");
+  assert(stalePostRepairPipeline.verification.before.semanticReport.passed,
+    "initial evidence was valid before repair: " + JSON.stringify(stalePostRepairPipeline.verification.before.semanticReport.issues));
   assert(
     !stalePostRepairPipeline.completed &&
     !stalePostRepairPipeline.verification.passed &&
