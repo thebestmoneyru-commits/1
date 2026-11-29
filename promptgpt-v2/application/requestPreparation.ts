@@ -2487,11 +2487,15 @@ export function createStyleTransferRequestPreparer(
     }
 
     const profile = analyzeStyleDNA(donorText, options.analyzer);
-    if (profile.status === "insufficient" && profile.corpus.words === 0) {
+    if (options.requireSufficientDonor && profile.status !== "sufficient") {
       throw new Error(
         `Donor corpus is ${profile.status}: ${profile.corpus.words} words and ${profile.corpus.sentences} sentences. ` +
-        "A reliable donor profile requires a larger sample.",
+        `A reliable donor profile requires at least ${options.analyzer?.minWordsForReliableProfile ?? 500} words and ${options.analyzer?.minSentencesForReliableProfile ?? 25} sentences. ` +
+        "Add more representative donor text or explicitly use a larger multi-excerpt corpus.",
       );
+    }
+    if (profile.status === "insufficient" && profile.corpus.words === 0) {
+      throw new Error("Donor corpus is empty. Add a representative author sample before starting style transfer.");
     }
     const baseline = createDonorStyleBaseline(profile, donorText);
     if (!baseline.ok || !baseline.baseline) {
