@@ -14,10 +14,10 @@ function corpus(): string {
 
 export async function runCriticRepairPipelineSelfTests(): Promise<{ passed: number; names: string[] }> {
   const names: string[] = [];
-  const sourceText = Array.from({ length: 24 }, () =>
+  const sourceText = "В 1912 году произошло событие.\n\n" + Array.from({ length: 24 }, () =>
     "Священнослужитель посетил общину и внимательно выслушал людей. После встречи он записал важные обстоятельства."
-  ).join("\n\n") + " В 1912 году произошло событие.";
-  const candidateText = corpus() + " В 1912 году произошло событие.";
+  ).join("\n\n");
+  const candidateText = "В 1912 году произошло событие.\n\n" + corpus();
   const donorText = corpus();
   const donorProfile = analyzeStyleDNA(donorText, {
     minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10,
