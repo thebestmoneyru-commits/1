@@ -16,6 +16,7 @@ import type { StageScoreDelta } from "../style/diagnosticsTypes";
 import { validateLogicalRelationAssessments } from "../semantic/logicalRelationPreservation";
 import { SEMANTIC_VERIFICATION_VERSION } from "../semantic/semanticPreservation";
 import { ModelRouterError } from "../infrastructure/modelRouter";
+import { stripLocalSourceTextFromCandidatePrompt } from "./routerAdapters";
 import { runCriticRepairPipeline } from "../repair/criticRepairPipeline";
 import { buildSemanticRestorationPrompt } from "../repair/semanticRestoration";
 import type { StyleCriticAdapter } from "../critic/styleCritic";
@@ -522,7 +523,7 @@ export class StyleTransferService {
               finalText: candidate.text,
               finalEvaluation: initial,
               repaired: false,
-              usedPrompt: candidatePrompt,
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
               diagnosticSteps,
               diagnostics,
               warnings: [...initial.warnings],
@@ -710,7 +711,7 @@ export class StyleTransferService {
               finalText: candidate.text,
               finalEvaluation: fallbackEvaluation,
               repaired: false,
-              usedPrompt: candidatePrompt,
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
               diagnosticSteps,
               diagnostics,
               warnings: [...fallbackEvaluation.warnings],
@@ -1110,7 +1111,7 @@ export class StyleTransferService {
               finalEvaluation: currentEvaluation,
               repaired: semanticRestorationApplied,
               repairPassed: semanticRestorationApplied ? true : undefined,
-              usedPrompt: candidatePrompt,
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
               diagnosticSteps: [
                 ...diagnosticSteps,
                 {
@@ -1163,7 +1164,7 @@ export class StyleTransferService {
               finalText: candidate.text,
               finalEvaluation: initial,
               repaired: false,
-              usedPrompt: candidatePrompt,
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
               diagnosticSteps: [
                 ...diagnosticSteps,
                 {
@@ -1360,7 +1361,7 @@ export class StyleTransferService {
                   finalEvaluation: upgradedEval,
                   repaired: true,
                   repairPassed: false,
-                  usedPrompt: candidatePrompt,
+                  usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
                   diagnosticSteps: [
                     ...diagnosticSteps,
                     {
@@ -1415,7 +1416,7 @@ export class StyleTransferService {
                   finalEvaluation: currentEvaluation,
                   repaired: semanticRestorationApplied,
                   repairPassed: semanticRestorationApplied ? true : undefined,
-                  usedPrompt: candidatePrompt,
+                  usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
                   diagnosticSteps: [
                     ...diagnosticSteps,
                     {
@@ -1470,7 +1471,7 @@ export class StyleTransferService {
                 finalEvaluation,
                 repaired: semanticRestorationApplied || pipeline.repairResult.applied,
                 repairPassed: pipeline.completed,
-                usedPrompt: candidatePrompt,
+                usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
                 diagnosticSteps: [
                   ...diagnosticSteps,
                   {
@@ -1547,7 +1548,7 @@ export class StyleTransferService {
               finalEvaluation: fallbackEvaluation,
               repaired: semanticRestorationApplied,
               repairPassed: safeAcceptedFallback && semanticRestorationApplied ? true : false,
-              usedPrompt: candidatePrompt,
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
               diagnosticSteps: [
                 ...diagnosticSteps,
                 {
