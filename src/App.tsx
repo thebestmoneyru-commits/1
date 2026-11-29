@@ -2442,7 +2442,11 @@ export default function App() {
       if (data?.status === 'accepted') {
         setV2Status('Готово (PromptGPT v2): проверки пройдены');
       } else if (data?.status === 'needs-review') {
-        setV2Status('Результат PromptGPT v2 готов: требуется проверка');
+        setV2Status(
+          unfilteredMode
+            ? 'Черновик без фильтрации: смысл не проверен, автоматическое принятие запрещено'
+            : 'Результат PromptGPT v2 готов: требуется проверка'
+        );
       } else if (outStr) {
         setV2Status('Получен резервный результат PromptGPT v2: проверьте предупреждения');
       } else {
