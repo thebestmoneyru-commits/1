@@ -523,7 +523,7 @@ export class StyleTransferService {
               finalText: candidate.text,
               finalEvaluation: initial,
               repaired: false,
-              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
               diagnosticSteps,
               diagnostics,
               warnings: [...initial.warnings],
@@ -711,7 +711,7 @@ export class StyleTransferService {
               finalText: candidate.text,
               finalEvaluation: fallbackEvaluation,
               repaired: false,
-              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
               diagnosticSteps,
               diagnostics,
               warnings: [...fallbackEvaluation.warnings],
@@ -1111,7 +1111,7 @@ export class StyleTransferService {
               finalEvaluation: currentEvaluation,
               repaired: semanticRestorationApplied,
               repairPassed: semanticRestorationApplied ? true : undefined,
-              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
               diagnosticSteps: [
                 ...diagnosticSteps,
                 {
@@ -1164,7 +1164,7 @@ export class StyleTransferService {
               finalText: candidate.text,
               finalEvaluation: initial,
               repaired: false,
-              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
               diagnosticSteps: [
                 ...diagnosticSteps,
                 {
@@ -1361,7 +1361,7 @@ export class StyleTransferService {
                   finalEvaluation: upgradedEval,
                   repaired: true,
                   repairPassed: false,
-                  usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+                  usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
                   diagnosticSteps: [
                     ...diagnosticSteps,
                     {
@@ -1416,7 +1416,7 @@ export class StyleTransferService {
                   finalEvaluation: currentEvaluation,
                   repaired: semanticRestorationApplied,
                   repairPassed: semanticRestorationApplied ? true : undefined,
-                  usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+                  usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
                   diagnosticSteps: [
                     ...diagnosticSteps,
                     {
@@ -1471,7 +1471,7 @@ export class StyleTransferService {
                 finalEvaluation,
                 repaired: semanticRestorationApplied || pipeline.repairResult.applied,
                 repairPassed: pipeline.completed,
-                usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+                usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
                 diagnosticSteps: [
                   ...diagnosticSteps,
                   {
@@ -1548,7 +1548,7 @@ export class StyleTransferService {
               finalEvaluation: fallbackEvaluation,
               repaired: semanticRestorationApplied,
               repairPassed: safeAcceptedFallback && semanticRestorationApplied ? true : false,
-              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt),
+              usedPrompt: stripLocalSourceTextFromCandidatePrompt(candidatePrompt ?? ""),
               diagnosticSteps: [
                 ...diagnosticSteps,
                 {
