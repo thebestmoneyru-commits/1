@@ -308,10 +308,10 @@ async function invoke(
       // One bounded attempt per configured model keeps the failure visible and lets
       // the service retain the already verified candidate for diagnostics.
       ...(task === "style-critique"
-        ? { timeoutMs: 35_000, maxAttemptsPerModel: 1 }
+        ? { timeoutMs: 60_000, maxAttemptsPerModel: 1 }
         : {}),
       ...(label?.includes("anti-copy-rewrite")
-        ? { timeoutMs: 30_000, maxAttemptsPerModel: 1 }
+        ? { timeoutMs: 60_000, maxAttemptsPerModel: 1 }
         : {}),
       signal,
     });

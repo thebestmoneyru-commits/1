@@ -282,8 +282,6 @@ function buildV2CatalogForModel(preferredModelId: string) {
   const isQuotaLimitedPrimary = preferredModelId === 'gemini-4-hydrogen';
   const auxPreferred = isQuotaLimitedPrimary ? V2_FALLBACK_MODEL_ID : preferredModelId;
   const auxFallback = isQuotaLimitedPrimary ? [preferredModelId] : fallbackModels;
-  const auditModelId =
-    auxPreferred === V2_FALLBACK_MODEL_ID ? 'gemini-4-hydrogen' : V2_FALLBACK_MODEL_ID;
   return {
     models: [
       {
@@ -312,9 +310,7 @@ function buildV2CatalogForModel(preferredModelId: string) {
       styleCritique: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       surgicalRepair: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticVerification: { preferredModel: auxPreferred, fallbackModels: auxFallback },
-      semanticExtraction: { preferredModel: auxPreferred },
-      // Independent audits must use models strictly disjoint from semanticExtraction.
-      semanticAudit: { preferredModel: auditModelId },
+      semanticExtraction: { preferredModel: auxPreferred, fallbackModels: auxFallback },
     },
   };
 }
@@ -354,15 +350,15 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
       enableCompactRecovery: true,
     },
     router: {
-      // One bounded attempt per engine; ModelRouter immediately fails over instead of
-      // spending minutes repeating unavailable/timeout calls on the same provider.
-      defaultTimeoutMs: 45_000,
-      queueTimeoutMs: 60_000,
-      maxAttemptsPerModel: 1,
+      // Allow up to 90s per call so reasoning models and large Russian semantic passes
+      // do not time out at 45s, while failing over immediately on timeout (no timeout retry).
+      defaultTimeoutMs: 90_000,
+      queueTimeoutMs: 120_000,
+      maxAttemptsPerModel: 2,
       retryDelays: {
-        unavailable: [1_500, 3_500, 5_500],
-        timeout: [1_200],
-        network: [500, 1_500, 3_000],
+        unavailable: [1_200],
+        timeout: [],
+        network: [600],
       },
       cooldownMs: {
         'rate-limit': 10_000,
@@ -395,7 +391,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
       interpretationAudit: true,
       structureAudit: true,
       skipExtractionInUnfiltered: true,
-      extractionTimeoutMs: 45_000,
+      extractionTimeoutMs: 90_000,
       thinking: 'low',
     },
     onError: (error) => console.error('[PROMPTGPT v2 API]', error),
