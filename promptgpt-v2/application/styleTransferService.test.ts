@@ -427,16 +427,20 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
   }
 
   {
-    const { sourceText, request } = fixture();
-    const uniqueTail = " В 1912 году пастырь открыл приходскую библиотеку.";
-    const extendedSource = sourceText + uniqueTail;
-    const builtTail = buildSemanticInventory(extendedSource, [{
+    const { sourceText: donorSample, request } = fixture();
+    const sourceEvidence = "В 1912 году пастырь основал приходскую библиотеку";
+    const preRepairEvidence = "В 1912 году пастырь открыл приходскую библиотеку";
+    const sourceForTransfer = sourceEvidence + "\n\n" + Array.from({ length: 36 }, () =>
+      "Священнослужитель посетил прихожан и произнёс молитву. По окончании богослужения он разговаривал с присутствующими, стремясь услышать их вопросы и оказать духовную поддержку."
+    ).join("\n\n");
+    const extendedSource = preRepairEvidence + "\n\n" + donorSample;
+    const builtTail = buildSemanticInventory(sourceForTransfer, [{
       id: "p-repaired-tail",
       summary: "Пастырь открыл библиотеку в 1912 году.",
       sourceSpan: {
-        start: extendedSource.indexOf("В 1912 году пастырь открыл приходскую библиотеку"),
-        end: extendedSource.indexOf("В 1912 году пастырь открыл приходскую библиотеку") + "В 1912 году пастырь открыл приходскую библиотеку".length,
-        text: "В 1912 году пастырь открыл приходскую библиотеку",
+        start: sourceForTransfer.indexOf(sourceEvidence),
+        end: sourceForTransfer.indexOf(sourceEvidence) + sourceEvidence.length,
+        text: sourceEvidence,
       },
       subject: "пастырь",
       predicate: "открыл",
@@ -447,7 +451,6 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       mandatory: true,
     }]);
     assert(builtTail.valid && builtTail.inventory, "post-repair fixture inventory must be valid");
-    const preRepairEvidence = "В 1912 году пастырь открыл приходскую библиотеку";
     const replacementTarget = "открыл приходскую библиотеку";
     const replacementText = "учредил духовную читальню";
     const repairFeature = request.donorBaseline.profile.features.find(
@@ -517,7 +520,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     // Force initial candidate into critic-repair by requiring minimumStyleScore > achieved score
     const result = await service.execute({
       ...request,
-      sourceText: extendedSource,
+      sourceText: sourceForTransfer,
       inventory: builtTail.inventory,
       minimumStyleScore: 100,
       minimumStyleConfidence: 0,
