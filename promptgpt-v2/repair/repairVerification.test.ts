@@ -87,8 +87,10 @@ export function runRepairVerificationSelfTests(): { passed: number; names: strin
   names.push("exact repaired-profile binding");
 
   const spanText = "В 1912 году произошло важное событие";
-  const modifiedSource = `${corpus()} ${spanText}.`;
-  const beforeRepairedText = modifiedSource;
+  const modifiedSource = Array.from({ length: 24 }, () =>
+    "Священнослужитель посетил общину и внимательно выслушал людей. После встречи он записал важные обстоятельства."
+  ).join("\n\n") + ` ${spanText}.`;
+  const beforeRepairedText = `${corpus()} ${spanText}.`;
   const afterRepairedText = `${corpus()} В 1912 году случилось памятное происшествие.`;
   const beforeFactInventory = buildFactInventory(modifiedSource);
   const propInventory = {
