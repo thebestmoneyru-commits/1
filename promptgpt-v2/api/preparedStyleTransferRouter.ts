@@ -41,7 +41,7 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
       try {
         const result = await generate(request);
         calls?.push({
-          sequence: (calls.length ?? 0) + 1,
+          sequence: calls ? calls.length + 1 : 1,
           task: request.task,
           label,
           requestedModel: result.requestedModel,
@@ -56,7 +56,7 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
       } catch (error) {
         const routerError = error instanceof ModelRouterError ? error : undefined;
         calls?.push({
-          sequence: (calls.length ?? 0) + 1,
+          sequence: calls ? calls.length + 1 : 1,
           task: request.task,
           label,
           requestedModel: request.preferredModel,
