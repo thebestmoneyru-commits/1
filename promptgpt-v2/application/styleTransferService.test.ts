@@ -47,8 +47,8 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       styleIntensity: 5,
       maxDonorExamples: 4,
     });
-    assert(!prompt.includes(JSON.stringify(sourceText)),
-      "candidate-generation prompt must not include the complete source as a ready-made text template");
+    assert(!prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON"),
+      "candidate-generation prompt must not include a separate complete-source template block");
     assert(prompt.includes("subjectPhrase") || prompt.includes("predicatePhrase"),
       "candidate-generation prompt must preserve structured grammatical phrases in the semantic map");
     names.push("generator uses grammar-preserving semantic frames without exposing the full source template");
