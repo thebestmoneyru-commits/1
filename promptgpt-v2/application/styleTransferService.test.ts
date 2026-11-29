@@ -700,8 +700,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       unfilteredMode: true,
       minimumStyleScore: 100,
     });
-    assert(result.status === "accepted", "unfilteredMode must accept generated candidate without semantic/style blocking");
-    assert(result.selectedText === generatedWithErrors, "unfilteredMode must return the generated candidate text unchanged");
+    assert(result.status === "needs-review", "unfilteredMode must never report an unverified candidate as accepted");
+    assert(!result.selectedText && result.bestAvailableText === generatedWithErrors,
+      "unfilteredMode must expose the unchanged text only as an unverified best-available draft");
     assert(
       result.warnings.some((w) => w.includes("Режим без фильтрации")),
       "unfilteredMode must record diagnostic warning",
@@ -713,7 +714,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       steps.some((s) => s.stage === "style-scoring"),
       "unfilteredMode must mark semantic stages as skipped while retaining style scoring",
     );
-    names.push("unfilteredMode skips semantic verification and accepts output without blocking");
+    assert(result.candidates[0]?.finalEvaluation.semanticReport.passed === false,
+      "unfilteredMode must not fabricate a successful semantic verification report");
+    names.push("unfilteredMode skips semantic verification but keeps output explicitly unverified");
   }
 
   {
