@@ -540,12 +540,21 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
 
   {
     const { sourceText, request } = fixture();
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, автор обстоятельно рассматривает важные обстоятельства и показывает их значение для общей мысли. Однако затем он обращается к дальнейшему рассуждению и поясняет вывод."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && !!donorStyleBaseline.baseline, "adaptive test donor style baseline must be created");
     let generationCalls = 0;
     const service = new StyleTransferService({
       candidateGenerator: {
         async generate({ candidateIndex }) {
           generationCalls++;
-          return candidateIndex === 0 ? sourceText : "этот вариант не должен запрашиваться";
+          return candidateIndex === 0 ? donorStyleText : "этот вариант не должен запрашиваться";
         },
       },
       critic: { async review() { throw new Error("critic must not run for an accepted candidate"); } },
@@ -562,9 +571,10 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     });
     const result = await service.execute({
       ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
       generation: { ...request.generation, candidateCount: 3, adaptive: true },
     });
-    assert(result.status === "accepted", "first valid candidate should be accepted");
+    assert(result.status === "accepted", "first genuinely rewritten candidate that passes form gates should be accepted");
     assert(generationCalls === 1, "adaptive generation must not request candidates after the first accepted result");
     assert(result.generation.requested === 1 && result.generation.generated === 1,
       "generation metrics must report only candidates actually requested");
