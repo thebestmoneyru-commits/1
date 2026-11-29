@@ -332,14 +332,16 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
         adaptive: true,
       },
       minimumStyleScore: 76,
-      minimumStyleConfidence: 0.15,
+      minimumStyleConfidence: 0.35,
       criticPolishThreshold: 88,
       enableCompactRecovery: true,
     },
     router: {
-      defaultTimeoutMs: 70_000,
-      queueTimeoutMs: 180_000,
-      maxAttemptsPerModel: 4,
+      // One bounded attempt per engine; ModelRouter immediately fails over instead of
+      // spending minutes repeating unavailable/timeout calls on the same provider.
+      defaultTimeoutMs: 45_000,
+      queueTimeoutMs: 60_000,
+      maxAttemptsPerModel: 1,
       retryDelays: {
         unavailable: [1_500, 3_500, 5_500],
         timeout: [1_200],
@@ -367,13 +369,15 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
     jobStore: v2JobStore,
     preparation: {
       analyzer: V2_ANALYZER_OPTIONS,
-      requireSufficientDonor: true,
+      // Limited donors may still produce an exploratory draft, but CandidateEvaluator
+      // blocks automatic acceptance unless the corpus is genuinely sufficient.
+      requireSufficientDonor: false,
       stopOnAuditFindings: true,
       completenessAudit: true,
       interpretationAudit: true,
       structureAudit: true,
       skipExtractionInUnfiltered: true,
-      extractionTimeoutMs: 60_000,
+      extractionTimeoutMs: 45_000,
       thinking: 'medium',
     },
     onError: (error) => console.error('[PROMPTGPT v2 API]', error),
