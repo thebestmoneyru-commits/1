@@ -179,7 +179,18 @@ export class StyleTransferService {
     ];
     const mark = (stage: TransferTraceEvent["stage"], message: string, candidateId?: string) => {
       const at = this.now();
-      trace.push({ stage, at, elapsedMs: Math.max(0, at - startedAt), message, candidateId });
+      const previous = trace[trace.length - 1];
+      if (previous && previous.durationMs === undefined) {
+        previous.durationMs = Math.max(0, at - previous.at);
+      }
+      trace.push({
+        stage,
+        at,
+        elapsedMs: Math.max(0, at - startedAt),
+        durationMs: 0,
+        message,
+        candidateId,
+      });
     };
 
     const sourceFingerprint = fingerprintSource(request.sourceText);
