@@ -155,6 +155,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       return !!step && typeof step.durationMs === "number" &&
         Number.isFinite(step.durationMs) && step.durationMs >= 0;
     }), "diagnostic stages must expose finite, non-negative execution durations");
+    assert(result.trace.length > 0 && result.trace.every((event) =>
+      typeof event.durationMs === "number" && Number.isFinite(event.durationMs) && event.durationMs >= 0
+    ), "every execution trace event must expose its own finite, non-negative stage duration");
     names.push("accept semantically valid candidate and skip unnecessary repair");
   }
 
