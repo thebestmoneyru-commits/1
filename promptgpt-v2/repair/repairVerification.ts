@@ -46,7 +46,7 @@ function normalizeOptions(input: Partial<RepairVerificationOptions>): RepairVeri
     minimumStyleScore: bounded(input.minimumStyleScore, DEFAULT_OPTIONS.minimumStyleScore, 0, 100),
     minimumStyleConfidence: bounded(input.minimumStyleConfidence, DEFAULT_OPTIONS.minimumStyleConfidence, 0, 1),
     allowedStyleRegression: bounded(input.allowedStyleRegression, DEFAULT_OPTIONS.allowedStyleRegression, 0, 10),
-    styleIntensity: bounded(input.styleIntensity, DEFAULT_OPTIONS.styleIntensity, 1, 5),
+    styleIntensity: bounded(input.styleIntensity, DEFAULT_OPTIONS.styleIntensity ?? 5, 1, 5),
   };
 }
 
