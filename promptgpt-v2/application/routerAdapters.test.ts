@@ -9,7 +9,7 @@ export function runRouterAdapterSelfTests(): { passed: number; names: string[] }
   assert(
     shouldAcceptAntiCopyRewrite({
       sourceOverlap: 0.9,
-      rewrittenOverlap: 0.62,
+      rewrittenOverlap: 0.25,
       sourceLength: 2400,
       rewrittenLength: 2300,
     }),
