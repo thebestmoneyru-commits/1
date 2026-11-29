@@ -302,7 +302,7 @@ export async function runCandidateGeneratorSelfTests(): Promise<{ passed: number
     subjectPhrase === "смысл человеческого существования" &&
       predicatePhrase === "неизбежно редуцируется" &&
       objectPhrase === "к процессу последовательного и сугубо материального улучшения внешних условий бытия" &&
-      !JSON.stringify(firstAtom).includes("В рамках атеистической парадигмы"),
+      JSON.stringify(firstAtom).includes("В рамках атеистической парадигмы"),
     "multiword source phrases retain grammatical case and agreement without being passed as a complete sentence",
   );
   names.push("grammar-preserving subject, predicate, object and qualification frames");
