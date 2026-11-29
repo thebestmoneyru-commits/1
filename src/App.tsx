@@ -2142,7 +2142,19 @@ export default function App() {
         throw new Error('Фоновое задание завершилось без результата.');
       }
       if (data.status === 'failed') {
-        throw new Error(data?.error?.message || 'Фоновое задание PROMPTGPT v2 завершилось с ошибкой.');
+        const failure = new Error(
+          data?.error?.message || 'Фоновое задание PROMPTGPT v2 завершилось с ошибкой.'
+        ) as Error & {
+          buildId?: string;
+          serverPayload?: any;
+          errorCode?: string;
+          stage?: string;
+        };
+        failure.buildId = typeof data?.buildId === 'string' ? data.buildId : undefined;
+        failure.serverPayload = data;
+        failure.errorCode = typeof data?.error?.code === 'string' ? data.error.code : undefined;
+        failure.stage = typeof data?.stage === 'string' ? data.stage : undefined;
+        throw failure;
       }
 
       const stageLabel = data.stage === 'preparing'
@@ -2574,9 +2586,37 @@ export default function App() {
       }
     } catch (err: any) {
       const elapsed = Math.round(performance.now() - t0);
+      const serverPayload = err?.serverPayload && typeof err.serverPayload === 'object'
+        ? err.serverPayload
+        : {};
+      const errorBuildId = typeof err?.buildId === 'string' && err.buildId.trim()
+        ? err.buildId.trim()
+        : typeof serverPayload?.buildId === 'string' && serverPayload.buildId.trim()
+          ? serverPayload.buildId.trim()
+          : undefined;
+      const errorMessage = err?.message || 'Ошибка при запуске PromptGPT v2';
+      const errorCode = typeof err?.errorCode === 'string'
+        ? err.errorCode
+        : typeof serverPayload?.error?.code === 'string'
+          ? serverPayload.error.code
+          : undefined;
+      const failedStage = typeof err?.stage === 'string'
+        ? err.stage
+        : typeof serverPayload?.stage === 'string'
+          ? serverPayload.stage
+          : 'не определён сервером';
       setDnaElapsedMs(elapsed);
+      setServerBuildId(errorBuildId || 'BUILD ID НЕ ПОЛУЧЕН');
       setV2Status('Ошибка выполнения PromptGPT v2');
-      setError(err?.message || 'Ошибка при запуске PromptGPT v2');
+      setV2Diagnostics({
+        status: 'error',
+        buildId: errorBuildId || null,
+        stage: failedStage,
+        error: { code: errorCode || 'CLIENT_OR_SERVER_ERROR', message: errorMessage },
+        elapsedMs: elapsed,
+        serverResponse: serverPayload,
+      });
+      setError(errorMessage);
       setDnaDiagnostics({
         operation: 'PromptGPT v2 Pipeline',
         startedAt: startedIso,
@@ -2584,18 +2624,19 @@ export default function App() {
         durationMs: elapsed,
         model: chosenModel,
         status: 'error',
+        ...(errorBuildId ? { buildId: errorBuildId } : {}),
         activeFlags: activeFlagNames,
         activeShieldsCount,
         inputChars: donorText.length + contentText.length,
         outputChars: 0,
-        warnings: [],
-        error: err?.message || 'Ошибка при запуске PromptGPT v2',
+        warnings: errorCode ? [`Код ошибки сервера: ${errorCode}`, `Этап: ${failedStage}`] : [`Этап: ${failedStage}`],
+        error: errorMessage,
         steps: [
           {
-            stage: 'Вызов /api/v2/run',
+            stage: `Сбой фонового задания PROMPTGPT v2: ${failedStage}`,
             status: 'failed',
             durationMs: elapsed,
-            detail: err?.message || 'Ошибка',
+            detail: `${errorMessage}${errorCode ? `; код: ${errorCode}` : ''}${errorBuildId ? `; сборка: ${errorBuildId}` : '; сборка сервера не получена'}`,
           },
         ],
       });
@@ -3036,9 +3077,9 @@ export default function App() {
               <div
                 data-testid="branch-version-label"
                 className="mt-1 inline-flex max-w-full items-center rounded-md border border-emerald-500/50 bg-emerald-950/70 px-2 py-1 text-[11px] font-semibold text-emerald-300"
-                title="Открыта рабочая экспериментальная ветка"
+                title="Открыта основная ветка main"
               >
-                feature/promptgpt-one-click-stable-mode-2026-11-26
+                Основной MAIN
               </div>
               <div
                 data-testid="server-build-id-label"

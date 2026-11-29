@@ -327,6 +327,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
       const record = jobId ? jobs.get(jobId) : undefined;
       if (!record) {
         return res.status(404).json({
+          ...(options.buildId ? { buildId: options.buildId } : {}),
           error: { code: "JOB_NOT_FOUND", message: "Задача PROMPTGPT v2 не найдена или истёк срок её хранения." },
         });
       }
@@ -335,6 +336,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
         return res.status(200).json({
           jobId: record.jobId,
           requestId: record.requestId,
+          ...(options.buildId ? { buildId: options.buildId } : {}),
           status: record.status,
           stage: record.stage,
           elapsedMs,
@@ -344,6 +346,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
         return res.status(200).json({
           jobId: record.jobId,
           requestId: record.requestId,
+          ...(options.buildId ? { buildId: options.buildId } : {}),
           status: record.status,
           stage: record.stage,
           httpStatus: record.httpStatus ?? 200,
@@ -354,6 +357,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
       return res.status(200).json({
         jobId: record.jobId,
         requestId: record.requestId,
+        ...(options.buildId ? { buildId: options.buildId } : {}),
         status: record.status,
         stage: record.stage,
         httpStatus: record.httpStatus ?? 500,
