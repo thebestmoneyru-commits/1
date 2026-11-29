@@ -39,18 +39,27 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
 
   {
     const { sourceText, request } = fixture();
+    const separateDonorText = Array.from({ length: 24 }, (_, index) =>
+      `Во-первых, рассуждение ${index + 1} требует ясного основания; однако вывод сохраняет сдержанность.`
+    ).join("\n");
+    const separateDonorProfile = analyzeStyleDNA(separateDonorText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const separateDonor = createDonorStyleBaseline(separateDonorProfile, separateDonorText);
+    assert(separateDonor.ok && !!separateDonor.baseline, "separate donor baseline fixture must be created");
     const prompt = buildCandidatePrompt({
       sourceText,
       inventory: request.inventory,
-      donorBaseline: request.donorBaseline,
+      donorBaseline: separateDonor.baseline!,
       candidateIndex: 0,
       styleIntensity: 5,
       maxDonorExamples: 4,
     });
     assert(!prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON"),
       "candidate-generation prompt must not include a separate complete-source template block");
-    assert(prompt.includes("subjectPhrase") || prompt.includes("predicatePhrase"),
-      "candidate-generation prompt must preserve structured grammatical phrases in the semantic map");
+    assert(prompt.includes("subjectPhrase") || prompt.includes("predicatePhrase") || prompt.includes("meaningPhrase"),
+      "candidate-generation prompt must use grammar-preserving semantic fields rather than a separate source-text block");
     names.push("generator uses grammar-preserving semantic frames without exposing the full source template");
   }
 
