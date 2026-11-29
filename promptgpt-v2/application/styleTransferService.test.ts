@@ -147,8 +147,8 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       "candidate diagnostics must record style scoring");
     assert(audit.some((step) => step.stage === "style-critic-repair" && step.status === "skipped"),
       "candidate diagnostics must distinguish intentionally skipped critic work");
-    assert(audit.some((step) => step.stage === "final-decision" && step.status === "completed"),
-      "candidate diagnostics must record the final decision");
+    assert(audit.some((step) => step.stage === "final-decision" && step.status === "failed"),
+      "candidate diagnostics must record that a source-copy candidate was kept review-only");
     const timedStages = ["candidate-generation", "semantic-verification", "logical-structure", "style-profiling", "style-scoring", "semantic-restoration"];
     assert(timedStages.every((stage) => {
       const step = audit.find((item) => item.stage === stage);
