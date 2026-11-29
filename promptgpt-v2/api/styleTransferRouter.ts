@@ -285,7 +285,11 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           record.completedAt = finishedAt;
           record.result = {
             ...result,
-            totalDurationMs: result.totalDurationMs ?? Math.max(0, finishedAt - record.startedAt),
+            // The UI timer starts when the job is submitted, so report the same
+            // end-to-end wall time (preparation + execution), not execution alone.
+            totalDurationMs: Math.max(0, finishedAt - record.startedAt),
+            executionDurationMs: result.executionDurationMs ?? result.totalDurationMs,
+            preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
           };
           record.updatedAt = finishedAt;
         } catch (error) {
@@ -425,7 +429,12 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           const status = result.status === "accepted" || result.status === "needs-review" || Boolean(result.bestAvailableText?.trim())
             ? 200
             : result.status === "cancelled" ? 408 : 422;
-          return res.status(status).json(result);
+          return res.status(status).json({
+            ...result,
+            totalDurationMs: Math.max(0, Date.now() - requestStartedAt),
+            executionDurationMs: result.executionDurationMs ?? result.totalDurationMs,
+            preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
+          });
         }
       } catch (error) {
         options.onError?.(error);
