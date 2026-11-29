@@ -102,6 +102,8 @@ import {
   createPreparedStyleTransferApiRouter,
   type StyleTransferJobRecord,
 } from './promptgpt-v2/index.ts';
+import { GitBranchService } from './server/gitBranchService.ts';
+import { GIT_BRANCH_FALLBACK_HTML } from './server/gitBranchFallbackPage.ts';
 
 dotenv.config();
 
@@ -112,30 +114,43 @@ const app = express();
 
 // Parse CLI arguments (--port, --host) passed by dev supervisor
 const args = process.argv.slice(2);
-const portIndex = args.indexOf('--port');
-const cliPort =
-  portIndex !== -1 && args[portIndex + 1]
-    ? parseInt(args[portIndex + 1], 10)
-    : null;
+function getCliArg(flag: string): string | null {
+  const withEq = args.find((arg) => arg.startsWith(`${flag}=`));
+  if (withEq) {
+    const val = withEq.slice(flag.length + 1).trim();
+    return val || null;
+  }
+  const idx = args.indexOf(flag);
+  return idx !== -1 && args[idx + 1] ? args[idx + 1].trim() : null;
+}
 
-const hostIndex = args.indexOf('--host');
-const cliHost =
-  hostIndex !== -1 && args[hostIndex + 1]
-    ? args[hostIndex + 1]
-    : null;
+const cliPortRaw = getCliArg('--port');
+const parsedCliPort = cliPortRaw ? parseInt(cliPortRaw, 10) : NaN;
+const cliPort = Number.isFinite(parsedCliPort) && parsedCliPort > 0 ? parsedCliPort : null;
+
+const cliHost = getCliArg('--host');
 
 const distDir = path.resolve(__dirname, 'dist');
+const isControlPlaneManaged = Boolean(process.env.CONTROL_PLANE_PORT || process.env.NGINX_PORT);
 const isProductionRuntime =
   process.env.NODE_ENV === 'production' ||
   (process.env.NODE_ENV !== 'development' &&
+    !isControlPlaneManaged &&
     fs.existsSync(path.join(distDir, 'index.html')));
+
+const envPort = process.env.PORT ? parseInt(process.env.PORT, 10) : NaN;
+const nginxPort = process.env.NGINX_PORT ? parseInt(process.env.NGINX_PORT, 10) : NaN;
+const safeEnvPort =
+  Number.isFinite(envPort) && envPort > 0 && envPort !== nginxPort ? envPort : null;
+const defaultAppPort = process.env.DEFAULT_APP_PORT
+  ? parseInt(process.env.DEFAULT_APP_PORT, 10)
+  : 3000;
 
 // AI Studio dev server must always listen on port 3000 (nginx reverse proxy binds 8080)
 const PORT =
   cliPort ||
-  (isProductionRuntime && process.env.PORT
-    ? parseInt(process.env.PORT, 10)
-    : 3000);
+  (isProductionRuntime && safeEnvPort ? safeEnvPort : null) ||
+  (Number.isFinite(defaultAppPort) && defaultAppPort > 0 ? defaultAppPort : 3000);
 
 const HOST = cliHost || process.env.HOST || '0.0.0.0';
 
@@ -267,6 +282,8 @@ function buildV2CatalogForModel(preferredModelId: string) {
   const isQuotaLimitedPrimary = preferredModelId === 'gemini-4-hydrogen';
   const auxPreferred = isQuotaLimitedPrimary ? V2_FALLBACK_MODEL_ID : preferredModelId;
   const auxFallback = isQuotaLimitedPrimary ? [preferredModelId] : fallbackModels;
+  const auditModelId =
+    auxPreferred === V2_FALLBACK_MODEL_ID ? 'gemini-4-hydrogen' : V2_FALLBACK_MODEL_ID;
   return {
     models: [
       {
@@ -295,9 +312,9 @@ function buildV2CatalogForModel(preferredModelId: string) {
       styleCritique: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       surgicalRepair: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticVerification: { preferredModel: auxPreferred, fallbackModels: auxFallback },
-      semanticExtraction: { preferredModel: auxPreferred, fallbackModels: auxFallback },
-      // Independent audits start on the alternate engine, not the extraction engine.
-      semanticAudit: { preferredModel: secondaryModelId, fallbackModels: [preferredModelId] },
+      semanticExtraction: { preferredModel: auxPreferred },
+      // Independent audits must use models strictly disjoint from semanticExtraction.
+      semanticAudit: { preferredModel: auditModelId },
     },
   };
 }
@@ -3641,6 +3658,16 @@ app.post('/api/detector/deep-audit', legacyAnalysisRateLimit, async (req, res) =
 /* HEALTH CHECK                                                       */
 /* ------------------------------------------------------------------ */
 
+let viteMiddleware: express.RequestHandler | null = null;
+let viteServerInstance: import('vite').ViteDevServer | null = null;
+
+const gitBranchService = new GitBranchService({
+  workspaceDir: __dirname,
+  onBranchSwitched: () => {
+    viteServerInstance?.moduleGraph.invalidateAll();
+  },
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
@@ -3649,11 +3676,47 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.get('/__branches', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(GIT_BRANCH_FALLBACK_HTML);
+});
+
+app.get('/api/git/status', async (req, res) => {
+  try {
+    const includeRemote = req.query.includeRemote === '1' || req.query.includeRemote === 'true';
+    const refreshRemote = req.query.refresh === '1' || req.query.refresh === 'true';
+    const snapshot = await gitBranchService.getStatus({ includeRemote, refreshRemote });
+    res.json(snapshot);
+  } catch (err: any) {
+    console.error('[Git Status Error]', err);
+    res.status(500).json({ error: 'Не удалось получить статус Git.' });
+  }
+});
+
+app.post('/api/git/switch', async (req, res) => {
+  try {
+    const target = typeof req.body?.target === 'string' ? req.body.target : '';
+    const autoStash = Boolean(req.body?.autoStash);
+    const preserveSwitcher = req.body?.preserveSwitcher !== false;
+    const result = await gitBranchService.switchBranch({ target, autoStash, preserveSwitcher });
+    if (!result.ok) {
+      return res.status(result.statusCode).json(result);
+    }
+    return res.json(result);
+  } catch (err: any) {
+    console.error('[Git Switch Error]', err);
+    return res.status(500).json({
+      ok: false,
+      code: 'GIT_SWITCH_ERROR',
+      message: 'Внутренняя ошибка при переключении ветки Git.',
+    });
+  }
+});
+
 /* ------------------------------------------------------------------ */
 /* VITE / STATIC                                                      */
 /* ------------------------------------------------------------------ */
 
-let viteMiddleware: express.RequestHandler | null = null;
 
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) {
@@ -3710,6 +3773,7 @@ if (!isProductionRuntime) {
       appType: 'spa',
     });
 
+    viteServerInstance = vite;
     viteMiddleware = vite.middlewares;
 
     console.log('Vite middleware mounted successfully');

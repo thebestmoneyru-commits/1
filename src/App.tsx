@@ -35,6 +35,7 @@ import {
   Clock,
   Eye,
   Trash2,
+  GitBranch,
 } from 'lucide-react';
 import { DetectorWorkbench } from './detectors/DetectorWorkbench';
 import { SlopTotalWorkbench } from './detectors/SlopTotalWorkbench';
@@ -57,6 +58,7 @@ import {
   type PromptTemplate,
 } from './utils/promptTemplates';
 import { PromptTemplateSidebar } from './components/PromptTemplateSidebar';
+import { GitBranchBar } from './components/GitBranchBar';
 
 /* ========================================================================= */
 /* TYPES                                                                     */
@@ -1641,6 +1643,27 @@ export default function App() {
   const [fallbackOccurred, setFallbackOccurred] = useState(false);
   const selectedModelName = GEMINI_FREE_MODELS.find((m) => m.id === selectedModel)?.name || selectedModel;
 
+  const [isGitBarOpen, setIsGitBarOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('promptgpt_git_bar_open');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const toggleGitBar = () => {
+    setIsGitBarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('promptgpt_git_bar_open', String(next));
+      } catch {
+        /* ignore storage error */
+      }
+      return next;
+    });
+  };
+  const [currentGitBranch, setCurrentGitBranch] = useState<string | null>(null);
+
   // Sidebar prompt template library
   const [isTemplateSidebarOpen, setIsTemplateSidebarOpen] = useState<boolean>(() => {
     try {
@@ -3012,10 +3035,10 @@ export default function App() {
               </p>
               <div
                 data-testid="branch-version-label"
-                className="mt-1 inline-flex items-center rounded-md border border-sky-500/50 bg-sky-950/70 px-2 py-1 text-[11px] font-semibold text-sky-300"
-                title="Основная стабильная ветка проекта"
+                className="mt-1 inline-flex max-w-full items-center rounded-md border border-emerald-500/50 bg-emerald-950/70 px-2 py-1 text-[11px] font-semibold text-emerald-300"
+                title="Открыта рабочая экспериментальная ветка"
               >
-                Основной MAIN
+                feature/promptgpt-one-click-stable-mode-2026-11-26
               </div>
               <div
                 data-testid="server-build-id-label"
@@ -3028,6 +3051,20 @@ export default function App() {
           </div>
 
           <div className="flex items-center space-x-2 flex-wrap gap-y-2">
+            <button
+              type="button"
+              onClick={toggleGitBar}
+              data-testid="toggle-git-bar-btn"
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                isGitBarOpen
+                  ? 'bg-indigo-950/70 text-indigo-200 border-indigo-600/70'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+              }`}
+              title="Открыть или скрыть переключение веток Git"
+            >
+              <GitBranch className="h-3.5 w-3.5 text-indigo-300" />
+              <span>{currentGitBranch ? `Ветка: ${currentGitBranch}` : 'Ветки Git'}</span>
+            </button>
             <button
               type="button"
               onClick={toggleTemplateSidebar}
@@ -3089,6 +3126,12 @@ export default function App() {
           ))}
         </div>
       </header>
+
+      <GitBranchBar
+        isOpen={isGitBarOpen}
+        onToggleOpen={toggleGitBar}
+        onBranchChange={setCurrentGitBranch}
+      />
 
       {/* Main Content */}
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row gap-6 items-start">
