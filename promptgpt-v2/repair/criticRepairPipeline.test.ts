@@ -129,7 +129,7 @@ export async function runCriticRepairPipelineSelfTests(): Promise<{ passed: numb
   const repairFeature = baseline.profile.features.find((item) => item.evidence.length > 0 && item.evidence[0].excerpt.trim().length > 0);
   assert(!!repairFeature, "baseline fixture must have at least one feature with evidence");
   const repairEvidenceExcerpt = repairFeature!.evidence[0].excerpt.trim();
-  const uniqueEvidence = "В 1912 году пастырь открыл приходскую библиотеку";
+  const uniqueEvidence = "Пастырь открыл приходскую библиотеку в тот год";
   const initialCandidate = `${sourceText} ${uniqueEvidence}.`;
   const targetSubstring = "открыл приходскую библиотеку";
   const replacementSubstring = "учредил духовную читальню";
