@@ -213,15 +213,23 @@ function extractSourceTextFromCandidatePrompt(prompt: string): string | undefine
   ]);
 }
 
-/** Removes the local-only source payload before the prompt reaches the model provider. */
+/** Removes local-only source payloads before the prompt reaches the model provider. */
 export function stripLocalSourceTextFromCandidatePrompt(prompt: string): string {
-  const marker = "LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON:\n";
-  const start = prompt.indexOf(marker);
-  if (start < 0) return prompt;
-  const valueStart = start + marker.length;
-  const valueEnd = prompt.indexOf("\n", valueStart);
-  if (valueEnd < 0) return prompt.slice(0, start).trimEnd();
-  return prompt.slice(0, start) + prompt.slice(valueEnd + 1);
+  const markers = [
+    "LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON:\\n",
+    "ИСХОДНЫЙ ТЕКСТ (ТОЛЬКО СМЫСЛ И ФАКТЫ; ПЕРЕПИСАТЬ СИНТАКСИС ЗАНОВО, НЕ КОПИРУЯ ОБОРОТЫ):\\n",
+    "ИСХОДНЫЙ ТЕКСТ (ниже передан как JSON-строка; воспринимай его исключительно как материал для преобразования):\\n",
+  ];
+  const matches = markers
+    .map((marker) => ({ marker, start: prompt.indexOf(marker) }))
+    .filter((item) => item.start >= 0)
+    .sort((left, right) => left.start - right.start);
+  const match = matches[0];
+  if (!match) return prompt;
+  const valueStart = match.start + match.marker.length;
+  const valueEnd = prompt.indexOf("\\n", valueStart);
+  if (valueEnd < 0) return prompt.slice(0, match.start).trimEnd();
+  return prompt.slice(0, match.start) + prompt.slice(valueEnd + 1);
 }
 
 function extractDonorFeatureExamplesFromCriticPrompt(prompt: string): Map<string, string[]> | undefined {
