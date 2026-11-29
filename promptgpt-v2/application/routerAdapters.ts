@@ -19,13 +19,14 @@ export function shouldAcceptAntiCopyRewrite(input: {
   rewrittenOverlap: number;
   sourceLength: number;
   rewrittenLength: number;
+  maxAllowedOverlap?: number;
 }): boolean {
   const reasonableLength =
     input.rewrittenLength >= input.sourceLength * 0.88;
   const requiredReduction = Math.max(0.08, input.sourceOverlap * 0.12);
   const meaningfulReduction =
     input.rewrittenOverlap <= input.sourceOverlap - requiredReduction;
-  const absoluteCeiling = input.rewrittenOverlap <= 0.30;
+  const absoluteCeiling = input.rewrittenOverlap <= (input.maxAllowedOverlap ?? 0.30);
   return reasonableLength && meaningfulReduction && absoluteCeiling;
 }
 
@@ -433,7 +434,9 @@ export function createRouterAdapters(
         const firstOverlap = computeWordTrigramOverlap(sourceText, firstDraft);
         // Every candidate is subject to the same anti-copy retry. Candidate 2
         // must not bypass the guard merely because candidate 1 was already checked.
-        const overlapThreshold = 0.55;
+        const intensityMatch = prompt.match(/ИНТЕНСИВНОСТЬ:\\s*([1-5])\\/5/u);
+        const intensity = intensityMatch ? Number(intensityMatch[1]) : 5;
+        const overlapThreshold = intensity >= 5 ? 0.30 : intensity >= 4 ? 0.36 : 0.49;
         if (firstOverlap < overlapThreshold) return firstDraft;
 
         options.onModelNote?.(
@@ -459,6 +462,7 @@ export function createRouterAdapters(
             rewrittenOverlap,
             sourceLength: sourceText.trim().length,
             rewrittenLength: rewritten.trim().length,
+            maxAllowedOverlap: overlapThreshold,
           })) {
             return rewritten;
           }
