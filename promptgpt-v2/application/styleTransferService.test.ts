@@ -2,6 +2,7 @@ import { buildSemanticInventory } from "../semantic/buildInventory";
 import { getLogicalRelationAuditKey } from "../semantic/semanticStructureAudit";
 import { analyzeStyleDNA } from "../style/styleDNAAnalyzer";
 import { createDonorStyleBaseline } from "../style/donorBaseline";
+import { buildCandidatePrompt } from "../style/candidateGenerator";
 import { StyleTransferService } from "./styleTransferService";
 import type { StyleTransferRequest } from "./applicationTypes";
 
@@ -35,6 +36,23 @@ function fixture() {
 
 export async function runStyleTransferServiceSelfTests(): Promise<{ passed: number; names: string[] }> {
   const names: string[] = [];
+
+  {
+    const { sourceText, request } = fixture();
+    const prompt = buildCandidatePrompt({
+      sourceText,
+      inventory: request.inventory,
+      donorBaseline: request.donorBaseline,
+      candidateIndex: 0,
+      styleIntensity: 5,
+      maxDonorExamples: 4,
+    });
+    assert(!prompt.includes(JSON.stringify(sourceText)),
+      "candidate-generation prompt must not include the complete source as a ready-made text template");
+    assert(prompt.includes("subjectPhrase") || prompt.includes("predicatePhrase"),
+      "candidate-generation prompt must preserve structured grammatical phrases in the semantic map");
+    names.push("generator uses grammar-preserving semantic frames without exposing the full source template");
+  }
 
   {
     const { sourceText, request } = fixture();
