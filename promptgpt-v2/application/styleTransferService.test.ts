@@ -651,10 +651,19 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
 
   {
     const { sourceText, request } = fixture();
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, автор обстоятельно рассматривает важные обстоятельства и показывает их значение для общей мысли. Однако затем он обращается к дальнейшему рассуждению и поясняет вывод."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && !!donorStyleBaseline.baseline, "combined verification donor baseline must be created");
     let combinedCalls = 0;
     let legacyCalls = 0;
     const service = new StyleTransferService({
-      candidateGenerator: { async generate() { return sourceText; } },
+      candidateGenerator: { async generate() { return donorStyleText; } },
       critic: { async review() { throw new Error("critic must not run for an accepted candidate"); } },
       repair: { async repair() { throw new Error("repair must not run for an accepted candidate"); } },
       semanticVerifier: {
@@ -671,8 +680,11 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
         },
       },
     });
-    const result = await service.execute(request);
-    assert(result.status === "accepted", "combined semantic verification should preserve the normal acceptance path");
+    const result = await service.execute({
+      ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
+    });
+    assert(result.status === "accepted", "combined semantic verification should preserve the normal acceptance path for a genuine rewrite");
     assert(combinedCalls === 1, "combined semantic verifier should be invoked exactly once per candidate");
     assert(legacyCalls === 0, "combined verification must replace, not supplement, the two legacy calls");
     names.push("use one combined semantic-verification call per candidate");
