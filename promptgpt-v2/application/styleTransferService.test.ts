@@ -300,8 +300,10 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       },
     });
     const result = await service.execute({ ...request, inventory: inventory.inventory });
-    assert(result.status === "accepted", "candidate should be accepted after verified semantic restoration");
-    assert(result.selectedText === restoredCandidateText, "restoration should recover the missing detail in fresh candidate wording");
+    assert(result.status === "needs-review",
+      "semantic restoration alone must not auto-accept a candidate that still copies the source form");
+    assert(!result.selectedText && result.bestAvailableText === restoredCandidateText,
+      "restored text must remain available as a review-only draft until form-transfer gates pass");
     assert(!restorationPrompt.includes("IMMUTABLE ORIGINAL SOURCE JSON") && !restorationPrompt.includes(JSON.stringify(sourceText)), "restoration prompt must not expose the complete source text for reconstruction");
     assert(generationCalls === 2, "semantic restoration should make exactly one additional generation call");
     assert(result.candidates[0]?.initial.semanticReport.passed === false,
