@@ -1071,8 +1071,9 @@ export class StyleTransferService {
           const wasAcceptedBeforeCritic = currentEvaluation.disposition === "accepted";
           const needsCriticPolish =
             polishThreshold !== undefined && wasAcceptedBeforeCritic && preCriticScore < polishThreshold;
+          const requiresDeepRewrite = currentEvaluation.requiresDeepRewrite === true;
 
-          if (wasAcceptedBeforeCritic && !needsCriticPolish) {
+          if ((wasAcceptedBeforeCritic && !needsCriticPolish) || requiresDeepRewrite) {
             const diagnostics = buildAdvancedDiagnostics({
               steps: diagnosticSteps.map((item) => ({
                 step: item.stage,
@@ -1097,7 +1098,9 @@ export class StyleTransferService {
             diagnosticSteps.push({
               stage: "style-critic-repair",
               status: "skipped",
-              detail: "Не запускалось: кандидат уже прошёл порог принятия и стиля; дополнительная полировка не требовалась.",
+              detail: requiresDeepRewrite
+                ? "Не запускалось: обнаружено чрезмерное совпадение формы с исходником. Требуется повторная генерация с глубокой синтаксической перестройкой; StyleCritic не должен тратить вызов на косметическую правку."
+                : "Не запускалось: кандидат уже прошёл порог принятия и стиля; дополнительная полировка не требовалась.",
             });
             syncAdvancedDiagnosticSteps(diagnostics, diagnosticSteps);
             outcomes.push({
@@ -1119,7 +1122,7 @@ export class StyleTransferService {
               diagnostics,
               warnings: [...new Set([...initial.warnings, ...restorationWarnings, ...currentEvaluation.warnings])],
             });
-            if (adaptive && (currentEvaluation.styleReport.score ?? 0) >= styleTargetScore) {
+            if (!requiresDeepRewrite && adaptive && (currentEvaluation.styleReport.score ?? 0) >= styleTargetScore) {
               break candidateLoop;
             }
             continue;
