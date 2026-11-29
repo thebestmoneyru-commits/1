@@ -763,8 +763,9 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       criticPolishThreshold: 99,
     });
     assert(generatedCalls === 3, "unfilteredMode with low initial style score must generate all 3 candidates");
-    assert(result.status === "accepted" && result.selectedCandidateId === "candidate-3",
-      "unfilteredMode must select the highest-scoring stylistic candidate out of 3");
+    assert(result.status === "needs-review" && result.bestAvailableCandidateId === "candidate-3" &&
+      !result.selectedCandidateId && !result.selectedText,
+      "unfilteredMode must retain the highest-scoring draft without marking it as semantically accepted");
     names.push("unfilteredMode evaluates all candidates below polish threshold and picks best style");
   }
 
