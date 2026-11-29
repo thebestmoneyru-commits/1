@@ -242,7 +242,7 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
     names.push("propagate styleIntensity and customInstructions to service.execute");
 
     const longSource = "В рамках данной теоретической парадигмы человеческое существование сводится к материальному улучшению внешних условий жизни и строгим физическим законам природы.";
-    const rewrittenText = "Человек при таком взгляде живет ради улучшения материальной жизни вокруг себя. Все в мире тут подчинено строгим законам физики и химии.";
+    const rewrittenText = "Человек в подобном мировоззрении стремится обеспечить себе благополучие, расширить бытовые возможности и удовлетворить потребности. Мир объясняется действием неизменных природных закономерностей.";
     assert(computeWordTrigramOverlap(longSource, longSource) === 1, "identical texts must produce trigram overlap of 1");
     assert(computeWordTrigramOverlap(longSource, rewrittenText) < 0.3, "deeply rewritten text must have low trigram overlap");
 
