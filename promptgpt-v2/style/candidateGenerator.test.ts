@@ -32,7 +32,8 @@ export async function runCandidateGeneratorSelfTests(): Promise<{ passed: number
     sourceText, inventory, donorBaseline: baseline, candidateIndex: 0,
     styleIntensity: 5, maxDonorExamples: 3,
   });
-  assert(prompt.includes(JSON.stringify(sourceText)), "source text is embedded as a JSON string");
+  assert(!prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON"),
+    "complete source text is not supplied as a separate copyable prompt block");
   assert(prompt.includes("не переноси факты") || prompt.includes("НЕ ПЕРЕНОСИ факты"),
     "prompt separates donor style from donor content");
   assert(prompt.includes("1912"), "required numeric anchor is supplied to the model");
@@ -261,11 +262,9 @@ export async function runCandidateGeneratorSelfTests(): Promise<{ passed: number
     "prompt must expose logical relations, pair-aware punctuation quotas, and keyword anti-garbling guard",
   );
   assert(
-    relPrompt.includes('"subjectTokens":["дождь"]') &&
-      relPrompt.includes('"predicateTokens":["усилился"]') &&
-      !relPrompt.includes('"subject":"дождь"') &&
-      !relPrompt.includes('"predicate":"усилился"') &&
-      !relPrompt.includes('"summary":"Дождь усилился."') &&
+    relPrompt.includes('"subjectPhrase":"дождь"') &&
+      relPrompt.includes('"predicatePhrase":"усилился"') &&
+      !relPrompt.includes('"meaningPhrase":"Дождь усилился."') &&
       !relPrompt.includes('"expression":"вследствие чего"'),
     "generation receives role-tagged lexical atoms and relation types, never source-ordered phrases or connector wording",
   );
@@ -296,17 +295,17 @@ export async function runCandidateGeneratorSelfTests(): Promise<{ passed: number
   const atomEnd = atomPrompt.indexOf("\n", atomStart);
   const atomPayload = JSON.parse(atomPrompt.slice(atomStart, atomEnd)) as Array<Record<string, unknown>>;
   const firstAtom = atomPayload[0];
-  const subjectTokens = firstAtom.subjectTokens as string[];
-  const predicateTokens = firstAtom.predicateTokens as string[];
-  const objectTokens = firstAtom.objectTokens as string[];
+  const subjectPhrase = firstAtom.subjectPhrase as string;
+  const predicatePhrase = firstAtom.predicatePhrase as string;
+  const objectPhrase = firstAtom.objectPhrase as string;
   assert(
-    subjectTokens.length === 3 && subjectTokens.join(" ") !== "смысл человеческого существования" &&
-      predicateTokens.length === 2 && predicateTokens.join(" ") !== "неизбежно редуцируется" &&
-      objectTokens.length > 4 && objectTokens.join(" ") !== "к процессу последовательного и сугубо материального улучшения внешних условий бытия" &&
+    subjectPhrase === "смысл человеческого существования" &&
+      predicatePhrase === "неизбежно редуцируется" &&
+      objectPhrase === "к процессу последовательного и сугубо материального улучшения внешних условий бытия" &&
       !JSON.stringify(firstAtom).includes("В рамках атеистической парадигмы"),
-    "multiword source phrases and qualification wording are de-ordered while every lexical atom remains available",
+    "multiword source phrases retain grammatical case and agreement without being passed as a complete sentence",
   );
-  names.push("source-order-free subject, predicate, object and qualification atoms");
+  names.push("grammar-preserving subject, predicate, object and qualification frames");
 
   names.push("logical relations, pair punctuation quotas, and anti-garbling rules");
 
