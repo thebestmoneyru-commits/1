@@ -434,7 +434,7 @@ export function createRouterAdapters(
         const firstOverlap = computeWordTrigramOverlap(sourceText, firstDraft);
         // Every candidate is subject to the same anti-copy retry. Candidate 2
         // must not bypass the guard merely because candidate 1 was already checked.
-        const intensityMatch = prompt.match(/ИНТЕНСИВНОСТЬ:\\s*([1-5])\\/5/u);
+        const intensityMatch = prompt.match(/ИНТЕНСИВНОСТЬ:\s*([1-5])\/5/u);
         const intensity = intensityMatch ? Number(intensityMatch[1]) : 5;
         const overlapThreshold = intensity >= 5 ? 0.30 : intensity >= 4 ? 0.36 : 0.49;
         if (firstOverlap < overlapThreshold) return firstDraft;
