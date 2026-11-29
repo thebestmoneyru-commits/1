@@ -32,8 +32,8 @@ export async function runCandidateGeneratorSelfTests(): Promise<{ passed: number
     sourceText, inventory, donorBaseline: baseline, candidateIndex: 0,
     styleIntensity: 5, maxDonorExamples: 3,
   });
-  assert(!prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON"),
-    "complete source text is not supplied as a separate copyable prompt block");
+  assert(prompt.includes("LOCAL SOURCE TEXT FOR ANTI-COPY CHECK JSON") && prompt.includes(JSON.stringify(sourceText)),
+    "complete source is retained only in the local anti-copy payload for adapter-side measurement");
   assert(prompt.includes("не переноси факты") || prompt.includes("НЕ ПЕРЕНОСИ факты"),
     "prompt separates donor style from donor content");
   assert(prompt.includes("1912"), "required numeric anchor is supplied to the model");
