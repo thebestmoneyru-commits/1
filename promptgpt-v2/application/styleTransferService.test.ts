@@ -597,22 +597,32 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       mandatory: true,
     }]);
     assert(built.valid && built.inventory, "adaptive fallback inventory must be valid");
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, священнослужитель прибыл к прихожанам и совершил молитву. Однако затем он беседовал с собравшимися, внимательно выслушивал каждого и старался оказать духовную поддержку."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && !!donorStyleBaseline.baseline, "adaptive fallback donor baseline must be created");
+    const donorEvidence = donorStyleText.slice(0, donorStyleText.indexOf(".") + 1);
     const service = new StyleTransferService({
       candidateGenerator: {
         async generate({ candidateIndex }) {
-          return candidateIndex === 0 ? "Семантически неполный вариант." : sourceText;
+          return candidateIndex === 0 ? "Семантически неполный вариант." : donorStyleText;
         },
       },
       critic: { async review() { throw new Error("critic must not run for the accepted fallback candidate"); } },
       repair: { async repair() { throw new Error("repair must not run for the accepted fallback candidate"); } },
       semanticVerifier: {
         async assess({ candidateText }) {
-          if (candidateText !== sourceText) return [];
+          if (candidateText !== donorStyleText) return [];
           return [{
             propositionId: "adaptive-required",
             status: "preserved" as const,
-            outputEvidence: [sourceText.slice(0, end)],
-            rationale: "Обязательная пропозиция сохранена.",
+            outputEvidence: [donorEvidence],
+            rationale: "Обязательная пропозиция сохранена в новой формулировке.",
             confidence: 0.99,
           }];
         },
@@ -626,6 +636,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     });
     const result = await service.execute({
       ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
       inventory: built.inventory,
       generation: { ...request.generation, candidateCount: 3, adaptive: true },
     });
