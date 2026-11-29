@@ -2428,7 +2428,7 @@ export default function App() {
         headers
       );
 
-      const elapsed = Math.round(performance.now() - t0);
+      const elapsed = Number(data?.totalDurationMs) || Math.round(performance.now() - t0);
       setDnaElapsedMs(elapsed);
       setV2Diagnostics(data || null);
 
