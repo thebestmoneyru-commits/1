@@ -64,6 +64,7 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
     },
     maxSourceCharacters: 100,
     maxDonorCharacters: 100,
+    buildId: "test-build-marker",
   });
   const app = express();
   app.use("/api/v2/style-transfer", router);
@@ -118,6 +119,9 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
       body: JSON.stringify({ requestId: "rate-limited-test", sourceText: "Исходный текст", donorText: "Текст автора" }),
     });
     assert(valid.status === 200, "valid authenticated request must reach the service");
+    const validBody = await valid.json() as { buildId?: string };
+    assert(validBody.buildId === "test-build-marker", "successful API responses must expose the exact server build marker");
+    names.push("expose server build marker in API responses");
     assert(rateLimitCalls === rateLimitBeforeValid + 1, "authenticated requests must pass through the host rate limiter");
     assert(Number(prepareCalls) === 2 && Number(executeCalls) === 2, "each valid request, including the earlier large request, must be prepared and executed exactly once");
     names.push("apply host rate limiting before preparation and execution");
