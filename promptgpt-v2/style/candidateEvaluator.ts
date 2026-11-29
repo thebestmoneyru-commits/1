@@ -34,6 +34,8 @@ export interface CandidateEvaluationResult {
   donorBaselineId: string;
   semanticReport: SemanticReport;
   styleReport: StyleScoreReport;
+  /** True when source-form overlap requires another generation, not critic polishing. */
+  requiresDeepRewrite?: boolean;
   rejectionReasons: string[];
   warnings: string[];
 }
@@ -145,6 +147,7 @@ export function evaluateCandidate(
     donorBaselineId: input.donorBaseline.baselineId,
     semanticReport,
     styleReport,
+    requiresDeepRewrite: donorStyleIsReliable && formGate.requiresDeepRewrite,
     rejectionReasons,
     warnings,
   };
