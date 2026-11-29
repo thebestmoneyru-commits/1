@@ -46,11 +46,11 @@ export function runCandidateEvaluatorSelfTests(): { passed: number; names: strin
     propositionAssessments: [], donorBaseline: shortDonorBaseline.baseline!,
     candidateProfile: profile(outputText),
   });
-  assert(shortDonorEvaluation.disposition === "accepted",
-    "a short donor may lower style confidence but must not block semantically verified output");
+  assert(shortDonorEvaluation.disposition === "needs-review" && !shortDonorEvaluation.admissible,
+    "a short donor must never permit automatic acceptance of a style-transfer result");
   assert(shortDonorEvaluation.warnings.some((warning) => warning.includes("стилевое сходство") || warning.includes("слишком мал")),
     "short donor acceptance must disclose reduced style confidence");
-  names.push("short donor does not block semantically verified output");
+  names.push("short donor requires manual review and blocks automatic acceptance");
 
   const sourceWithNumber = `В 1912 году. ${sourceText}`;
   const missingNumberOutput = sourceText;
