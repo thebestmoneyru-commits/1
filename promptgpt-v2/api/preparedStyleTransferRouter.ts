@@ -13,6 +13,7 @@ export interface PreparedStyleTransferApiOptions {
   authenticate: RequestHandler;
   rateLimit: RequestHandler;
   preparation?: RequestPreparationOptions;
+  buildId?: string;
   jobStore?: Map<string, StyleTransferJobRecord>;
   maxSourceCharacters?: number;
   maxDonorCharacters?: number;
@@ -99,6 +100,7 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
   return createStyleTransferApiRouter({
     service: options.service,
     prepareRequest,
+    buildId: options.buildId,
     authenticate: options.authenticate,
     rateLimit: options.rateLimit,
     jobStore: options.jobStore,
