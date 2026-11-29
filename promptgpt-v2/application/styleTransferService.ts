@@ -405,7 +405,11 @@ export class StyleTransferService {
                 outputLength: candidate.text.length,
                 anchorChecks: [],
                 propositionAssessments: [],
-                issues: ["Семантическая проверка не запускалась: активен режим без фильтрации. Сохранность смысла не подтверждена."],
+                issues: [{
+                  code: "PROPOSITION_UNCERTAIN",
+                  severity: "warning",
+                  message: "Семантическая проверка не запускалась: активен режим без фильтрации. Сохранность смысла не подтверждена.",
+                }],
                 requiredAnchorsFound: 0,
                 requiredAnchorsTotal,
                 mandatoryPropositionsPreserved: 0,
