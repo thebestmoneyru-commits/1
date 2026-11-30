@@ -4,6 +4,7 @@
  */
 
 import express from 'express';
+import http from 'http';
 import dotenv from 'dotenv';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import path from 'path';
@@ -111,32 +112,71 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
-// Parse CLI arguments (--port, --host) passed by dev supervisor
+// Parse CLI arguments (--port, --host, positional fallbacks when npm strips flags)
 const args = process.argv.slice(2);
-const portIndex = args.indexOf('--port');
-const cliPort =
-  portIndex !== -1 && args[portIndex + 1]
-    ? parseInt(args[portIndex + 1], 10)
-    : null;
+function getCliFlag(name: string): string | null {
+  const prefix = `--${name}=`;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === `--${name}` && args[i + 1] && !args[i + 1].startsWith('-')) {
+      return args[i + 1];
+    }
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length);
+    }
+  }
+  return null;
+}
 
-const hostIndex = args.indexOf('--host');
-const cliHost =
-  hostIndex !== -1 && args[hostIndex + 1]
-    ? args[hostIndex + 1]
+const npmConfigPort =
+  process.env.npm_config_port && /^\d{2,5}$/.test(process.env.npm_config_port.trim())
+    ? process.env.npm_config_port.trim()
     : null;
+const rawCliPort =
+  getCliFlag('port') ||
+  args.find((arg) => /^\d{2,5}$/.test(arg)) ||
+  npmConfigPort ||
+  null;
+const cliPort = rawCliPort ? parseInt(rawCliPort, 10) : null;
+
+const npmConfigHost =
+  process.env.npm_config_host &&
+  process.env.npm_config_host.trim() &&
+  process.env.npm_config_host.trim() !== 'true' &&
+  process.env.npm_config_host.trim() !== 'false'
+    ? process.env.npm_config_host.trim()
+    : null;
+const rawCliHost =
+  getCliFlag('host') ||
+  args.find((arg) => !arg.startsWith('-') && !/^\d{2,5}$/.test(arg)) ||
+  npmConfigHost ||
+  null;
+const cliHost = rawCliHost && rawCliHost.trim() ? rawCliHost.trim() : null;
 
 const distDir = path.resolve(__dirname, 'dist');
+const isDevCommand = process.env.npm_lifecycle_event === 'dev';
+const isControlPlaneManaged = Boolean(
+  process.env.CONTROL_PLANE_PORT ||
+    process.env.DEFAULT_APP_PORT ||
+    process.env.NGINX_PORT
+);
 const isProductionRuntime =
-  process.env.NODE_ENV === 'production' ||
-  (process.env.NODE_ENV !== 'development' &&
-    fs.existsSync(path.join(distDir, 'index.html')));
+  !isDevCommand &&
+  (process.env.NODE_ENV === 'production' ||
+    (!isControlPlaneManaged &&
+      process.env.NODE_ENV !== 'development' &&
+      fs.existsSync(path.join(distDir, 'index.html'))));
 
 // AI Studio dev server must always listen on port 3000 (nginx reverse proxy binds 8080)
+const nginxPort = process.env.NGINX_PORT ? parseInt(process.env.NGINX_PORT, 10) : 8080;
+const envPort = process.env.PORT ? parseInt(process.env.PORT, 10) : NaN;
+const defaultAppPort = process.env.DEFAULT_APP_PORT
+  ? parseInt(process.env.DEFAULT_APP_PORT, 10)
+  : 3000;
 const PORT =
-  cliPort ||
-  (isProductionRuntime && process.env.PORT
-    ? parseInt(process.env.PORT, 10)
-    : 3000);
+  (cliPort && Number.isFinite(cliPort) ? cliPort : null) ||
+  (isProductionRuntime && Number.isFinite(envPort) && envPort !== nginxPort ? envPort : null) ||
+  (Number.isFinite(defaultAppPort) ? defaultAppPort : 3000);
 
 const HOST = cliHost || process.env.HOST || '0.0.0.0';
 
@@ -422,8 +462,12 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
 }
 
 if (process.env.GEMINI_API_KEY?.trim()) {
-  // Pre-warm default model router
-  getOrCreateV2RouterForModel(V2_MODEL_ID);
+  try {
+    // Pre-warm default model router
+    getOrCreateV2RouterForModel(V2_MODEL_ID);
+  } catch (v2InitErr) {
+    console.error('[PROMPTGPT v2] Failed to pre-warm default router:', v2InitErr);
+  }
 
   app.use('/api/v2/style-transfer', (req, res, next) => {
     const rawRequested = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
@@ -436,7 +480,14 @@ if (process.env.GEMINI_API_KEY?.trim()) {
         },
       });
     }
-    return getOrCreateV2RouterForModel(resolvedModel)(req, res, next);
+    try {
+      return getOrCreateV2RouterForModel(resolvedModel)(req, res, next);
+    } catch (v2Err) {
+      console.error('[PROMPTGPT v2] Router initialization error:', v2Err);
+      return res.status(503).json({
+        error: { code: 'V2_UNAVAILABLE', message: 'Сервис PROMPTGPT v2 временно недоступен.' },
+      });
+    }
   });
 } else {
   app.use('/api/v2/style-transfer', (_req, res) => {
@@ -3718,18 +3769,69 @@ app.use((req, res, next) => {
   );
 });
 
-const server = app.listen(PORT, HOST, () => {
-  console.log(
-    `Server listening immediately on http://${HOST}:${PORT}`
-  );
-});
+const server = http.createServer(app);
 
 server.requestTimeout = 10 * 60 * 1000;
 server.headersTimeout = 65_000;
 
+let isShuttingDown = false;
+let listenAttempts = 0;
+let retryTimer: NodeJS.Timeout | null = null;
+let viteServerInstance: { close: () => Promise<void> } | null = null;
+
+function startListening() {
+  if (isShuttingDown) return;
+  server.listen(PORT, HOST, () => {
+    console.log(
+      `Server listening immediately on http://${HOST}:${PORT}`
+    );
+  });
+}
+
 server.on('error', (err: any) => {
+  if (err?.code === 'EADDRINUSE' && !isShuttingDown && listenAttempts < 15) {
+    listenAttempts += 1;
+    console.warn(`[Server Listen] Port ${PORT} in use, retrying (${listenAttempts}/15)...`);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      startListening();
+    }, 250);
+    return;
+  }
   console.error('[Server Listen Error]:', err);
+  process.exit(1);
 });
+
+async function shutdownServer(signal: string) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Server] Received ${signal}, shutting down...`);
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  try {
+    await viteServerInstance?.close();
+  } catch (err) {
+    console.error('[Server] Vite close error:', err);
+  }
+  server.closeAllConnections?.();
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 2000).unref();
+}
+
+process.on('SIGTERM', () => void shutdownServer('SIGTERM'));
+process.on('SIGINT', () => void shutdownServer('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+  console.error('[Unhandled Rejection]:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Uncaught Exception]:', err);
+});
+
+startListening();
 
 if (!isProductionRuntime) {
   try {
@@ -3744,6 +3846,7 @@ if (!isProductionRuntime) {
       appType: 'spa',
     });
 
+    viteServerInstance = vite;
     viteMiddleware = vite.middlewares;
 
     console.log('Vite middleware mounted successfully');
