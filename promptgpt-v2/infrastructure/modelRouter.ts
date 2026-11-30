@@ -520,7 +520,7 @@ export class ModelRouter {
           !!entry.model && !!entry.state && entry.model.enabled && entry.model.tasks.includes(request.task)
         )
         .map((entry) => ({ ...entry, waitMs: Math.max(0, entry.state.cooldownUntil - this.now()) }))
-        .filter((entry) => entry.waitMs > 0 && entry.waitMs <= MAX_COOLDOWN_WAIT_MS)
+        .filter((entry) => entry.id === requestedModel && entry.waitMs > 0 && entry.waitMs <= MAX_COOLDOWN_WAIT_MS)
         .sort((a, b) => a.waitMs - b.waitMs)[0];
 
       if (recoverable) {
