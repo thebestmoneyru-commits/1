@@ -119,6 +119,32 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
 
 
   {
+    const completenessPrompts: string[] = [];
+    const completenessPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        validExtraction,
+        { missingPropositions: [], missingRelations: [] },
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1"]),
+        interpretationAudit(["p2"]),
+        structureAudit(["p1", "p2"]),
+      ], completenessPrompts),
+      routes,
+      {
+        completenessAuditChunkCharacters: 30,
+        interpretationAuditBatchSize: 1,
+        analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
+      },
+    )({ requestId: "completeness-batch-test", sourceText: source, donorText: donor });
+    assert(completenessPrepared.inventory.propositions.length === 2, "batched completeness audit must retain the complete proposition inventory");
+    assert(completenessPrompts[1]?.includes("STAGED COMPLETENESS AUDIT BATCH 1/2"), "first completeness audit call must identify its batch");
+    assert(completenessPrompts[2]?.includes("STAGED COMPLETENESS AUDIT BATCH 2/2"), "second completeness audit call must identify its batch");
+    assert(completenessPrompts[1]?.includes("CORE SOURCE TEXT"), "completeness batch must distinguish its core source range from context");
+    assert(completenessPrompts[2]?.includes("Святитель пришёл в город."), "second completeness batch must receive preceding sentence context");
+    names.push("audit completeness sequentially by source chunks with neighboring sentence context");
+  }
+
+  {
     const modifierSource = "Любая модель смысла, базирующаяся исключительно на материи, обнаруживает свою предельную несостоятельность, неизбежно сталкиваясь с неутолимой жаждой вечности.";
     const modifierStart = modifierSource.indexOf("Любая");
     const modifierExtraction = [{
