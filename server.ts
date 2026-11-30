@@ -363,8 +363,9 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
     router: {
       // One bounded attempt per engine; ModelRouter immediately fails over instead of
       // spending minutes repeating unavailable/timeout calls on the same provider.
-      defaultTimeoutMs: 45_000,
-      queueTimeoutMs: 60_000,
+      // Give long Russian semantic/model calls enough time; keep one bounded attempt and preserve fallback.
+      defaultTimeoutMs: 90_000,
+      queueTimeoutMs: 120_000,
       maxAttemptsPerModel: 1,
       retryDelays: {
         unavailable: [1_500, 3_500, 5_500],
@@ -385,7 +386,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
   });
 
   const router = createPreparedStyleTransferApiRouter({
-    buildId: "feature/promptgpt-staged-execution-2026-11-30-v2@2026-11-30-staged-completeness-v3",
+    buildId: "main@2026-11-30-consolidated-feature-2026-11-30-v2",
     service: v2Runtime.service,
     modelRouter: v2Runtime.router,
     routes: catalog.routes,
@@ -411,7 +412,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
       interpretationAudit: true,
       structureAudit: true,
       skipExtractionInUnfiltered: true,
-      extractionTimeoutMs: 45_000,
+      extractionTimeoutMs: 90_000,
       thinking: 'low',
     },
     onError: (error) => console.error('[PROMPTGPT v2 API]', error),
