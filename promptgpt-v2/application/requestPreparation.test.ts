@@ -150,6 +150,74 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   }
 
   {
+    const repairSource = "Святитель пришёл в город, потому что он помог людям. Дополнительное утверждение сохранено.";
+    const firstText = "Святитель пришёл в город";
+    const secondText = "он помог людям";
+    const thirdText = "Дополнительное утверждение сохранено.";
+    const firstStart = repairSource.indexOf(firstText);
+    const secondStart = repairSource.indexOf(secondText);
+    const thirdStart = repairSource.indexOf(thirdText);
+    const extraction = [
+      {
+        id: "p1", summary: firstText,
+        sourceSpan: { start: firstStart, end: firstStart + firstText.length, text: firstText },
+        subject: "Святитель", predicate: "пришёл", object: "в город",
+        polarity: "positive", qualifications: [], relations: [], mandatory: true,
+      },
+      {
+        id: "p2", summary: secondText,
+        sourceSpan: { start: secondStart, end: secondStart + secondText.length, text: secondText },
+        subject: "он", predicate: "помог", object: "людям",
+        polarity: "positive", qualifications: [], relations: [], mandatory: true,
+      },
+    ];
+    const prompts: string[] = [];
+    const repaired = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        extraction,
+        {
+          missingPropositions: [{
+            id: "p3", summary: thirdText,
+            sourceSpan: { start: 0, end: 12, text: "ошибочная цитата" },
+            subject: "Дополнительное утверждение", predicate: "сохранено",
+            polarity: "positive", qualifications: [], mandatory: true,
+            // The auditor attached a relation between two existing propositions
+            // to an unrelated newly recovered proposition.
+            relations: [{ kind: "cause", from: "p1", to: "p2", expression: "потому что" }],
+          }],
+          missingRelations: [],
+        },
+        [{
+          id: "p3",
+          sourceSpan: { start: thirdStart, end: thirdStart + thirdText.length, text: thirdText },
+        }],
+        interpretationAudit(["p1", "p2", "p3"]),
+        { checkedPropositionIds: ["p1", "p2", "p3"], checkedRelationKeys: [JSON.stringify(["cause", "p1", "p2", "потому что"])], issues: [] },
+      ], prompts),
+      routes,
+      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+    )({ requestId: "completeness-span-and-relation-repair", sourceText: repairSource, donorText: donor });
+    const recovered = repaired.inventory.propositions.find((item) => item.id === "p3");
+    const relationOwner = repaired.inventory.propositions.find((item) => item.id === "p1");
+    assert(
+      recovered?.sourceSpan.text === thirdText &&
+      recovered.sourceSpan.start === thirdStart,
+      "completeness audit must repair a non-verbatim sourceSpan only from an exact source quote",
+    );
+    assert(
+      relationOwner?.relations.some((item) =>
+        item.kind === "cause" && item.from === "p1" && item.to === "p2" && item.expression === "потому что",
+      ),
+      "completeness audit must re-home a valid relation attached to the wrong recovered proposition",
+    );
+    assert(
+      prompts.some((prompt) => prompt.includes("исправь ТОЛЬКО sourceSpan") || prompt.includes("Исправь ТОЛЬКО sourceSpan")),
+      "invalid completeness-audit spans must trigger a dedicated source-only repair call",
+    );
+    names.push("repair non-verbatim completeness spans and re-home misattached relations without weakening source validation");
+  }
+
+  {
     const modifierSource = "Любая модель смысла, базирующаяся исключительно на материи, обнаруживает свою предельную несостоятельность, неизбежно сталкиваясь с неутолимой жаждой вечности.";
     const modifierStart = modifierSource.indexOf("Любая");
     const modifierExtraction = [{
@@ -652,7 +720,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     await createStyleTransferRequestPreparer(fakeRouter(validExtraction, { missingPropositions: [invalidAuditSpan], missingRelations: [] }), routes, {
       analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
     })({ requestId: "bad-audit-span", sourceText: source, donorText: donor });
-  } catch (error) { invalidAuditSpanRejected = String(error).includes("Semantic completeness audit failed source-bound validation"); }
+  } catch (error) { invalidAuditSpanRejected = String(error).includes("source-span repair") || String(error).includes("Semantic completeness audit failed source-bound validation"); }
   assert(invalidAuditSpanRejected, "audit omissions must be tied to exact source spans");
   names.push("reject audit omissions without exact source evidence");
 
