@@ -346,6 +346,11 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         batchExtraction,
         { missingPropositions: [], missingRelations: [] },
         interpretationAudit(["p1", "p2", "p3"], batchIssues),
+        { decisions: [
+          { issueIndex: 0, classification: "genuine-mismatch", explanation: "The predicate is incorrect." },
+          { issueIndex: 1, classification: "genuine-mismatch", explanation: "The predicate is incorrect." },
+          { issueIndex: 2, classification: "genuine-mismatch", explanation: "The predicate is incorrect." },
+        ] },
         { repairs: [{ propositionId: "p1", predicate: "пришёл" }, { propositionId: "p2", predicate: "помог" }] },
         { repairs: [{ propositionId: "p3", predicate: "встретили" }] },
         interpretationAudit(["p1", "p2", "p3"]),
