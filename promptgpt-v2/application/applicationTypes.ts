@@ -133,6 +133,7 @@ export interface ModelCallDiagnostic {
   responseText?: string;
   error?: { name?: string; message: string; kind?: string };
   attempts: Array<{ modelId: string; attempt: number; durationMs: number; errorKind?: string }>;
+  startedAt?: number;
   durationMs: number;
 }
 
