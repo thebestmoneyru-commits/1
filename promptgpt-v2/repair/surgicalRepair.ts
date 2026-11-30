@@ -2,6 +2,7 @@ import type { FactInventory, TextSpan } from "../types";
 import { fingerprintSource } from "../semantic/factInventory";
 import { verifyDonorStyleBaseline } from "../style/donorBaseline";
 import type { DonorStyleBaseline } from "../style/styleTypes";
+import { DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID } from "../critic/styleCritic";
 import type { StyleCriticReport, StyleCriticIssue } from "../critic/styleCritic";
 import { parseJsonUnknown } from "../infrastructure/jsonValidation";
 
@@ -133,17 +134,29 @@ export async function repairCandidateSurgically(input: {
   }
 
   if (input.criticReport.passed) {
+    const inheritedCount = Array.isArray(input.criticReport.issues)
+      ? input.criticReport.issues.filter((issue) => issue.donorFeatureId === DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID).length
+      : 0;
     return {
       applied: false, originalFingerprint, repairedText: input.candidateText,
-      patchesApplied: 0, patches: [], warnings: ["Критик не выявил оснований для исправления; текст оставлен без изменений."],
+      patchesApplied: 0, patches: [], warnings: [
+        "Критик не выявил оснований для исправления; текст оставлен без изменений.",
+        ...(inheritedCount > 0
+          ? [`${inheritedCount} подтверждённая донором шероховатость оставлена без исправления.`]
+          : []),
+      ],
     };
   }
 
   if (!Array.isArray(input.criticReport.issues)) {
     throw new Error("Critic report issues must be an array.");
   }
+  const donorConfirmedIrregularities = input.criticReport.issues.filter((issue) =>
+    issue.donorFeatureId === DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID
+  ).length;
   const actionable = input.criticReport.issues.filter((issue) =>
-    issue.severity !== "info" || options.allowInfoIssues
+    issue.donorFeatureId !== DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID &&
+    (issue.severity !== "info" || options.allowInfoIssues)
   ).slice(0, options.maxPatches);
   const seenIssueIds = new Set<string>();
   const normalizeWs = (value: string) => value.replace(/\s+/gu, " ").trim();
@@ -165,7 +178,12 @@ export async function repairCandidateSurgically(input: {
   if (!actionable.length) {
     return {
       applied: false, originalFingerprint, repairedText: input.candidateText,
-      patchesApplied: 0, patches: [], warnings: ["Нет замечаний, разрешённых для исправления."],
+      patchesApplied: 0, patches: [], warnings: [
+        "Нет замечаний, разрешённых для исправления.",
+        ...(donorConfirmedIrregularities > 0
+          ? [`${donorConfirmedIrregularities} подтверждённая донором шероховатость оставлена без исправления.`]
+          : []),
+      ],
     };
   }
 

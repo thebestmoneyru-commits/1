@@ -1,7 +1,7 @@
 import { buildFactInventory } from "../semantic/factInventory";
 import { analyzeStyleDNA } from "../style/styleDNAAnalyzer";
 import { createDonorStyleBaseline } from "../style/donorBaseline";
-import { buildStyleCriticPrompt, runStyleCritic } from "./styleCritic";
+import { buildStyleCriticPrompt, runStyleCritic, DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID } from "./styleCritic";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Style critic self-test failed: ${message}`);
@@ -194,6 +194,29 @@ export async function runStyleCriticSelfTests(): Promise<{ passed: number; names
     criticPrompt.includes('"examples"') && criticPrompt.includes("обруживает"),
     "critic must receive exact evidence excerpts for observed donor irregularities",
   );
+  const inheritedCandidate = "Он обруживает эту особенность.";
+  const inheritedSpan = { start: 0, end: inheritedCandidate.length, text: inheritedCandidate };
+  const inheritedResult = await runStyleCritic({
+    sourceText, candidateText: inheritedCandidate, inventory, donorBaseline: irregularBaseline.baseline!,
+    adapter: { async review() {
+      return JSON.stringify({
+        styleFidelityScore: 88, naturalnessScore: 25,
+        issues: [{
+          id: "inherited-typo", type: "unnatural-construction", severity: "blocking",
+          outputSpan: inheritedSpan, donorFeatureId: DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID,
+          donorEvidenceExcerpt: "обруживает эту особенность",
+          rationale: "Та же орфографическая шероховатость подтверждена донором.",
+          suggestedChange: "Исправить написание.", affectedPropositionIds: [],
+        }],
+      });
+    } },
+  });
+  assert(inheritedResult.passed && inheritedResult.issues[0].severity === "info",
+    "donor-confirmed spelling irregularities are retained as info and cannot block the critic");
+  assert(inheritedResult.warnings.some((warning) => warning.includes("не блокируют результат")),
+    "donor-confirmed irregularities are explicitly reported as preserved");
+  names.push("donor-confirmed irregularities are non-blocking");
+
   const connectorDonorText = donorText() + "\nТем не менее, автор сохраняет эту особенность.";
   const connectorProfile = analyzeStyleDNA(connectorDonorText, {
     minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10,

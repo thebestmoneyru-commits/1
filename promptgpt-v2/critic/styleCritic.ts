@@ -19,6 +19,9 @@ export type StyleViolationType =
 
 export type CriticSeverity = "blocking" | "warning" | "info";
 
+/** Reserved evidence ID for a surface irregularity explicitly grounded in the immutable donor text. */
+export const DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID = "donor.confirmed-irregularity";
+
 export interface StyleCriticIssue {
   id: string;
   type: StyleViolationType;
@@ -71,6 +74,10 @@ const VIOLATION_TYPES = new Set<StyleViolationType>([
   "unsupported-style-claim",
 ]);
 const SEVERITIES = new Set<CriticSeverity>(["blocking", "warning", "info"]);
+const DONOR_IRREGULARITY_TYPES = new Set<StyleViolationType>([
+  "syntax-mismatch", "rhythm-mismatch", "punctuation-mismatch", "connector-mismatch",
+  "paragraph-structure", "unnatural-construction",
+]);
 
 function normalizeOptions(input: Partial<StyleCriticOptions>): StyleCriticOptions {
   const bounded = (value: number | undefined, fallback: number, min: number, max: number) =>
@@ -255,8 +262,9 @@ export function buildStyleCriticPrompt(input: {
       : ["ПРОВЕРКА СВЯЗОК: не объявляй оборот чуждым донору, если он встречается в донорском тексте; не делай замечаний по одному лишь совпадению с исходником."]),
     "Каждое замечание должно указывать точный непустой фрагмент кандидата по UTF-16 индексам start/end; text должен в точности равняться candidateText.slice(start,end).",
     "КРИТИЧЕСКОЕ ПРАВИЛО outputSpan.text: скопируй короткий непрерывный фрагмент (3–12 слов) СТРОГО символ-в-символ из CANDIDATE TEXT JSON — с теми же кавычками, тире, буквами ё/е и знаками препинания, без «...» и без пересказа!",
-    "Каждое замечание ОБЯЗАНО ссылаться на существующий featureId из DONOR STYLE EVIDENCE JSON (поле features) и дословный donorEvidenceExcerpt, который символ-в-символ содержится в одном из элементов examples этого признака (если у признака нет examples в DONOR STYLE EVIDENCE JSON, выбери другой смежный признак, у которого есть examples).",
+    "Каждое обычное замечание ОБЯЗАНО ссылаться на существующий featureId из DONOR STYLE EVIDENCE JSON и дословный donorEvidenceExcerpt из его examples. ЕДИНСТВЕННОЕ исключение — donorFeatureId=donor.confirmed-irregularity: для него donorEvidenceExcerpt должен быть точной непрерывной цитатой из ПОЛНОГО ТЕКСТА ДОНОРА; такое замечание допустимо только с severity=info.",
     "Не выдумывай примеры донора. Если доказательства недостаточно, не создавай замечание.",
+    "ОТДЕЛЬНЫЙ РЕЖИМ ДЛЯ УНАСЛЕДОВАННЫХ ОШИБОК: если фрагмент кандидата содержит ошибку, грамматическое несогласование, необычное управление, опечаткоподобную форму или пунктуационную шероховатость того же типа и функции, что явно присутствуют в ПОЛНОМ ТЕКСТЕ ДОНОРА, НЕ выдавай blocking или warning и НЕ предлагай исправление. При необходимости зафиксируй её только как severity=info и donorFeatureId=donor.confirmed-irregularity, указав в donorEvidenceExcerpt точный непрерывный фрагмент из полного текста донора. Это специальное подтверждение допускается только для поверхностной формы; оно не разрешает искажение смысла, фактов, отрицания, имён, дат, чисел, цитат или терминов. Не используй этот режим для случайных ошибок, отсутствующих в доноре.",
     "Указывай affectedPropositionIds только из переданного списка. Не меняй содержание, отрицание, модальность, условия, оговорки, причинность, цитаты и атрибуцию.",
     "СОХРАНЕНИЕ ТИПА ЛОГИЧЕСКОЙ СВЯЗИ: уступка остаётся уступкой, причина — причиной, следствие — следствием, условие — условием. Не заменяй уступительную связь причинным «поэтому» и не подменяй причинность уступкой. Не требуй буквального повторения союза исходника: оценивай функционально равнозначную конструкцию, если она однозначно сохраняет тот же тип и направление отношения. Не помечай семантически необходимую связку как чуждую донору только потому, что её буквальная форма отсутствует в доноре.",
     "ЗАПРЕТ НАВЯЗЫВАНИЯ ОТСЕБЯТИНЫ: в suggestedChange НИКОГДА не предлагай добавлять новые тезисы, оценки, морализаторские концовки или метафоры из донора, отсутствующие в SOURCE TEXT JSON — правь только синтаксис, разбивку фраз, связки и пунктуацию (и не предлагай ставить запятую перед скобкой «, (...)»).",
@@ -391,15 +399,21 @@ export async function runStyleCritic(input: RunStyleCriticInput): Promise<StyleC
       droppedIssueIds.push(rawId);
       continue;
     }
+    const donorConfirmedIrregularity = issue.donorFeatureId === DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID;
+    const donorExcerpt = typeof issue.donorEvidenceExcerpt === "string" ? issue.donorEvidenceExcerpt : "";
+    const donorExcerptIsGrounded = donorConfirmedIrregularity &&
+      DONOR_IRREGULARITY_TYPES.has(issue.type as StyleViolationType) &&
+      typeof input.donorBaseline.donorText === "string" &&
+      donorExcerpt.trim().length > 0 &&
+      input.donorBaseline.donorText.includes(donorExcerpt);
     const feature = features.get(String(issue.donorFeatureId));
-    if (
-      !feature ||
-      typeof issue.donorEvidenceExcerpt !== "string" ||
-      !evidenceForFeature(feature.evidence, issue.donorEvidenceExcerpt)
-    ) {
+    const featureEvidenceIsGrounded = !!feature && evidenceForFeature(feature.evidence, donorExcerpt);
+    if (typeof issue.donorEvidenceExcerpt !== "string" || (!donorExcerptIsGrounded && !featureEvidenceIsGrounded)) {
       droppedIssueIds.push(rawId);
       continue;
     }
+    // Donor-confirmed surface irregularities remain diagnostic only, never actionable.
+    const normalizedSeverity: CriticSeverity = donorExcerptIsGrounded ? "info" : issue.severity as CriticSeverity;
     if (
       typeof issue.rationale !== "string" ||
       !issue.rationale.trim() ||
@@ -421,7 +435,7 @@ export async function runStyleCritic(input: RunStyleCriticInput): Promise<StyleC
     issues.push({
       id: rawId,
       type: issue.type as StyleViolationType,
-      severity: issue.severity as CriticSeverity,
+      severity: normalizedSeverity,
       outputSpan: anchoredSpan,
       donorFeatureId: String(issue.donorFeatureId),
       donorEvidenceExcerpt: issue.donorEvidenceExcerpt,
@@ -437,7 +451,8 @@ export async function runStyleCritic(input: RunStyleCriticInput): Promise<StyleC
     );
   }
 
-  const actionable = issues.some((issue) => issue.severity === "blocking" || issue.severity === "warning");
+  const actionable = issues.some((issue) => issue.donorFeatureId !== DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID &&
+    (issue.severity === "blocking" || issue.severity === "warning"));
   // Naturalness is diagnostic, not a competing editorial gate: donor-grounded roughness is intentional style data.
   // Acceptance still requires the configured style-fidelity threshold and no evidence-grounded actionable issues.
   const passed = !actionable && (styleScore as number) >= options.minimumStyleScore;
@@ -448,6 +463,10 @@ export async function runStyleCritic(input: RunStyleCriticInput): Promise<StyleC
   }
   if (!issues.length) {
     warnings.push("Критик не обнаружил подтверждённых стилевых отклонений; это не доказывает полного сходства.");
+  }
+  const inheritedIrregularities = issues.filter((issue) => issue.donorFeatureId === DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID).length;
+  if (inheritedIrregularities > 0) {
+    warnings.push(`Подтверждённые донором поверхностные шероховатости (${inheritedIrregularities}) сохранены как особенности авторской манеры и не блокируют результат.`);
   }
   if ((naturalness as number) < options.minimumNaturalnessScore) {
     warnings.push("Диагностическая оценка естественности ниже ориентира; сама по себе она не блокирует перенос, поскольку авторская шероховатость может быть частью ДНК донора.");

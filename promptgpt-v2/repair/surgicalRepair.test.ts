@@ -2,6 +2,7 @@ import { buildFactInventory, fingerprintSource } from "../semantic/factInventory
 import { analyzeStyleDNA } from "../style/styleDNAAnalyzer";
 import { createDonorStyleBaseline } from "../style/donorBaseline";
 import { repairCandidateSurgically } from "./surgicalRepair";
+import { DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID } from "../critic/styleCritic";
 import type { StyleCriticReport } from "../critic/styleCritic";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -48,6 +49,32 @@ export async function runSurgicalRepairSelfTests(): Promise<{ passed: number; na
   assert(result.applied && result.patchesApplied === 1, "one authorized patch is applied");
   assert(result.repairedText === "И тогда автор описал событие в 1912 году.", "patch changes only the selected span");
   assert(result.repairedText.includes("1912"), "unrelated numeric anchor remains untouched");
+  const donorWithTypo = donorText() + "\nОн обруживает эту особенность в тексте.";
+  const typoProfile = analyzeStyleDNA(donorWithTypo, { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 });
+  const typoBaselineResult = createDonorStyleBaseline(typoProfile, donorWithTypo);
+  assert(typoBaselineResult.ok && !!typoBaselineResult.baseline, "typo donor baseline exists");
+  const inheritedIssue = {
+    ...issue, id: "donor-typo", severity: "info" as const,
+    donorFeatureId: DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID,
+    donorEvidenceExcerpt: "обруживает эту особенность",
+  };
+  let inheritedRepairCalled = false;
+  const inheritedReport: StyleCriticReport = {
+    criticVersion: "1.0.0", candidateFingerprint: fingerprintSource(candidateText),
+    donorBaselineId: typoBaselineResult.baseline!.baselineId, styleFidelityScore: 88, naturalnessScore: 20,
+    issues: [inheritedIssue], passed: true, warnings: [],
+  };
+  const inheritedRepair = await repairCandidateSurgically({
+    sourceText, candidateText, inventory, criticReport: inheritedReport,
+    donorBaseline: typoBaselineResult.baseline!,
+    options: { allowInfoIssues: true },
+    adapter: { async repair() { inheritedRepairCalled = true; return "[]"; } },
+  });
+  assert(!inheritedRepair.applied && !inheritedRepairCalled && inheritedRepair.repairedText === candidateText,
+    "donor-confirmed irregularities must never be sent to the repair model, even when info issues are enabled");
+  assert(inheritedRepair.warnings.some((warning) => warning.includes("оставлена без исправления")),
+    "repair reports that donor-confirmed irregularities were preserved");
+  names.push("donor-confirmed irregularities bypass surgical correction");
   names.push("exact-span surgical patch");
 
   const stale = await repairCandidateSurgically({
