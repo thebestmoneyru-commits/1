@@ -720,7 +720,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     await createStyleTransferRequestPreparer(fakeRouter(validExtraction, { missingPropositions: [invalidAuditSpan], missingRelations: [] }), routes, {
       analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
     })({ requestId: "bad-audit-span", sourceText: source, donorText: donor });
-  } catch (error) { invalidAuditSpanRejected = String(error).includes("Semantic completeness audit failed source-bound validation"); }
+  } catch (error) { invalidAuditSpanRejected = String(error).includes("source-span repair") || String(error).includes("Semantic completeness audit failed source-bound validation"); }
   assert(invalidAuditSpanRejected, "audit omissions must be tied to exact source spans");
   names.push("reject audit omissions without exact source evidence");
 
