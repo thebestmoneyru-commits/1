@@ -21,11 +21,16 @@ function fakeRouter(...outputs: unknown[]): ModelRouter {
     },
   } as unknown as ModelRouter;
 }
-function fakeRouterWithPromptCapture(outputs: unknown[], prompts: string[]): ModelRouter {
+function fakeRouterWithPromptCapture(
+  outputs: unknown[],
+  prompts: string[],
+  requestOptions?: Array<{ maxAttemptsPerModel?: number }>,
+): ModelRouter {
   let call = 0;
   return {
-    async generate(request?: { prompt?: string }) {
+    async generate(request?: { prompt?: string; maxAttemptsPerModel?: number }) {
       prompts.push(request?.prompt ?? "");
+      requestOptions?.push({ maxAttemptsPerModel: request?.maxAttemptsPerModel });
       const output = outputs[Math.min(call, outputs.length - 1)];
       call += 1;
       return { text: JSON.stringify(output), requestedModel: "test", usedModel: "test", fallbackOccurred: false, attempts: [], warnings: [] };
@@ -99,6 +104,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
 
   {
     const auditPrompts: string[] = [];
+    const auditRequestOptions: Array<{ maxAttemptsPerModel?: number }> = [];
     const auditPrepared = await createStyleTransferRequestPreparer(
       fakeRouterWithPromptCapture([
         validExtraction,
@@ -106,7 +112,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         interpretationAudit(["p1"]),
         interpretationAudit(["p2"]),
         structureAudit(["p1", "p2"]),
-      ], auditPrompts),
+      ], auditPrompts, auditRequestOptions),
       routes,
       {
         stagedExtraction: false,
@@ -119,7 +125,11 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     assert(auditPrompts[3]?.includes("STAGED INTERPRETATION AUDIT BATCH 2/2"), "second interpretation audit call must identify its batch");
     assert(auditPrompts[2]?.includes("Святитель пришёл в город."), "first audit batch must receive its containing source sentence");
     assert(auditPrompts[3]?.includes("Он помог людям."), "second audit batch must receive its containing source sentence");
-    names.push("audit interpretation in sequential proposition batches with local source evidence");
+    assert(
+      auditRequestOptions[2]?.maxAttemptsPerModel === 2 && auditRequestOptions[3]?.maxAttemptsPerModel === 2,
+      "each interpretation batch must allow one bounded retry for transient provider unavailability",
+    );
+    names.push("audit interpretation in sequential proposition batches with local source evidence and bounded transient retry");
   }
 
 
