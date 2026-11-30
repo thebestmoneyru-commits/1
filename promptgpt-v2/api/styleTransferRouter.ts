@@ -1,8 +1,16 @@
 import express, { type ErrorRequestHandler, type Request, type Response, type RequestHandler, type Router } from "express";
 import crypto from "node:crypto";
 import type { StyleTransferService } from "../application/styleTransferService";
-import type { StyleTransferRequest, StyleTransferResponse } from "../application/applicationTypes";
+import type { ModelCallDiagnostic, StyleTransferRequest, StyleTransferResponse, TransferTraceEvent } from "../application/applicationTypes";
 import { ModelRouterError } from "../infrastructure/modelRouter";
+
+export interface StyleTransferJobDiagnostics {
+  events: Array<{ stage: string; status: "running" | "completed" | "failed" | "warning"; at: number; durationMs?: number; detail: string }>;
+  modelCalls: ModelCallDiagnostic[];
+  trace: TransferTraceEvent[];
+  currentCall?: { label: string; requestedModel: string; startedAt: number };
+  preparationDurationMs?: number;
+}
 
 export interface StyleTransferJobRecord {
   jobId: string;
@@ -14,6 +22,7 @@ export interface StyleTransferJobRecord {
   completedAt?: number;
   httpStatus?: number;
   result?: StyleTransferResponse;
+  diagnostics?: StyleTransferJobDiagnostics;
   error?: { code: string; message: string };
 }
 
@@ -24,6 +33,11 @@ export interface StyleTransferPreparationInput {
   unfilteredMode?: boolean;
   stableMode?: boolean;
   signal: AbortSignal;
+  onProgress?: (progress: {
+    event: { stage: string; status: "running" | "completed" | "failed" | "warning"; at: number; durationMs?: number; detail: string };
+    modelCalls: ModelCallDiagnostic[];
+    currentCall?: { label: string; requestedModel: string; startedAt: number };
+  }) => void;
 }
 
 /**
@@ -255,12 +269,34 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           const prepared = await options.prepareRequest({
             ...parsed.body,
             signal: jobController.signal,
+            onProgress: (progress) => {
+              record.diagnostics = {
+                events: [...(record.diagnostics?.events ?? []), progress.event],
+                modelCalls: progress.modelCalls,
+                trace: record.diagnostics?.trace ?? [],
+                ...(progress.currentCall ? { currentCall: progress.currentCall } : {}),
+              };
+              record.updatedAt = Date.now();
+            },
           });
           if (jobController.signal.aborted) {
             throw new Error("Request preparation was cancelled.");
           }
           record.stage = "executing";
           record.updatedAt = Date.now();
+          record.diagnostics = {
+            events: [...(record.diagnostics?.events ?? []), {
+              stage: "candidate-pipeline",
+              status: "running",
+              at: Date.now(),
+              detail: "Подготовка завершена; началось исполнение конвейера кандидатов.",
+            }],
+            modelCalls: record.diagnostics?.modelCalls ?? [],
+            trace: record.diagnostics?.trace ?? [],
+            ...(record.diagnostics?.preparationDurationMs !== undefined
+              ? { preparationDurationMs: record.diagnostics.preparationDurationMs }
+              : {}),
+          };
           const generationOverrides =
             parsed.body.styleIntensity !== undefined || parsed.body.customInstructions !== undefined
               ? {
@@ -276,6 +312,17 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             sourceText: parsed.body.sourceText,
             unfilteredMode: parsed.body.unfilteredMode,
             signal: jobController.signal,
+            onTrace: (trace) => {
+              record.diagnostics = {
+                events: record.diagnostics?.events ?? [],
+                modelCalls: record.diagnostics?.modelCalls ?? [],
+                trace: trace.map((event) => ({ ...event })),
+                ...(record.diagnostics?.preparationDurationMs !== undefined
+                  ? { preparationDurationMs: record.diagnostics.preparationDurationMs }
+                  : {}),
+              };
+              record.updatedAt = Date.now();
+            },
           });
           const finishedAt = Date.now();
           const status = result.status === "accepted" || result.status === "needs-review" || Boolean(result.bestAvailableText?.trim())
@@ -294,6 +341,12 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             executionDurationMs: result.executionDurationMs ?? result.totalDurationMs,
             preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
           };
+          record.diagnostics = {
+            events: record.diagnostics?.events ?? [],
+            modelCalls: record.diagnostics?.modelCalls ?? result.modelCalls ?? [],
+            trace: result.trace.map((event) => ({ ...event })),
+            preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
+          };
           record.updatedAt = finishedAt;
         } catch (error) {
           options.onError?.(error);
@@ -304,6 +357,20 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           record.httpStatus = classified.status;
           record.completedAt = finishedAt;
           record.error = { code: classified.code, message: classified.message };
+          if (record.diagnostics) {
+            record.diagnostics.events.push({
+              stage: record.stage,
+              status: "failed",
+              at: finishedAt,
+              detail: `${classified.code}: ${classified.message}`,
+            });
+          } else {
+            record.diagnostics = {
+              events: [{ stage: record.stage, status: "failed", at: finishedAt, detail: `${classified.code}: ${classified.message}` }],
+              modelCalls: [],
+              trace: [],
+            };
+          }
           record.updatedAt = finishedAt;
         } finally {
           clearTimeout(jobTimer);
@@ -340,6 +407,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           status: record.status,
           stage: record.stage,
           elapsedMs,
+          diagnostics: record.diagnostics,
         });
       }
       if (record.status === "completed") {
@@ -352,6 +420,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           httpStatus: record.httpStatus ?? 200,
           elapsedMs,
           result: record.result,
+          diagnostics: record.diagnostics,
         });
       }
       return res.status(200).json({
@@ -363,6 +432,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
         httpStatus: record.httpStatus ?? 500,
         elapsedMs,
         error: record.error ?? { code: "STYLE_TRANSFER_API_ERROR", message: "Не удалось выполнить перенос стиля." },
+        diagnostics: record.diagnostics,
       });
     },
   );
