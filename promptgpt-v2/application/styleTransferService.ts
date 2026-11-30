@@ -1796,11 +1796,27 @@ export class StyleTransferService {
       const message = error instanceof Error ? error.message : "Unknown application error.";
       const cancelled = request.signal?.aborted === true;
       mark(cancelled ? "cancelled" : "failed", message);
+      const executionDurationMs = Math.max(0, this.now() - startedAt);
+      const totalDurationMs = preparationDurationMs + executionDurationMs;
+      const modelDiagnostics = this.deps.getSignalDiagnostics?.(request.signal);
+      if (modelDiagnostics?.warnings?.length) warnings.push(...modelDiagnostics.warnings);
+      const preparationModelCalls = request.preparationModelCalls ?? [];
+      const allModelCalls = [...preparationModelCalls, ...(modelDiagnostics?.modelCalls ?? [])]
+        .map((call, index) => ({ ...call, sequence: index + 1 }));
+      const requestedModel = modelDiagnostics?.requestedModel ?? preparationModelCalls[0]?.requestedModel;
+      const usedModel = modelDiagnostics?.usedModel ??
+        [...preparationModelCalls].reverse().find((call) => call.usedModel)?.usedModel;
       return {
         requestId: request.requestId,
         status: cancelled ? "cancelled" : "rejected",
-        totalDurationMs: Math.max(0, this.now() - startedAt),
+        ...(requestedModel ? { requestedModel } : {}),
+        ...(usedModel ? { usedModel } : {}),
+        fallbackOccurred: Boolean(modelDiagnostics?.fallbackOccurred) || allModelCalls.some((call) => call.fallbackOccurred),
+        preparationDurationMs,
+        executionDurationMs,
+        totalDurationMs,
         stagePrompts,
+        ...(allModelCalls.length ? { modelCalls: allModelCalls } : {}),
         sourceFingerprint,
         donorBaselineId: baselineId,
         generation: emptyGeneration,
