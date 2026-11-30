@@ -46,27 +46,24 @@ export function runApplicationSelfTests(): { passed: number; names: string[] } {
     });
   } catch { taskMismatchRejected = true; }
   assert(taskMismatchRejected, "route model with incompatible task must be rejected");
-  let sameAuditModelRejected = false;
-  try {
-    validateModelCatalog({
-      models: [model("gen", ["candidate-generation"]), model("backup", ["candidate-generation"]),
-        model("critic", ["style-critique"]), model("repair", ["surgical-repair"]),
-        model("semantic", ["semantic-verification"]), model("extractor", ["semantic-extraction"])],
-      routes: { ...routes, semanticAudit: { preferredModel: "extractor" } },
-    });
-  } catch { sameAuditModelRejected = true; }
-  assert(sameAuditModelRejected, "independent audit route must not reuse the extraction preferred model");
-  let sharedAuditFallbackRejected = false;
-  try {
-    validateModelCatalog({
-      models: [model("gen", ["candidate-generation"]), model("backup", ["candidate-generation"]),
-        model("critic", ["style-critique"]), model("repair", ["surgical-repair"]),
-        model("semantic", ["semantic-verification"]), model("extractor", ["semantic-extraction"]),
-        model("auditor", ["semantic-extraction"])],
-      routes: { ...routes, semanticAudit: { preferredModel: "auditor", fallbackModels: ["extractor"] } },
-    });
-  } catch { sharedAuditFallbackRejected = true; }
-  assert(sharedAuditFallbackRejected, "audit fallback must not silently reuse extraction model");
+  const sameModelAuditAccepted = validateModelCatalog({
+    models: [model("gen", ["candidate-generation"]), model("backup", ["candidate-generation"]),
+      model("critic", ["style-critique"]), model("repair", ["surgical-repair"]),
+      model("semantic", ["semantic-verification"]), model("extractor", ["semantic-extraction"])],
+    routes: { ...routes, semanticAudit: { preferredModel: "extractor" } },
+  });
+  assert(sameModelAuditAccepted.routes.semanticAudit?.preferredModel === "extractor",
+    "independent audit may use the selected extraction model when it is a separate invocation");
+  const sharedFallbackAccepted = validateModelCatalog({
+    models: [model("gen", ["candidate-generation"]), model("backup", ["candidate-generation"]),
+      model("critic", ["style-critique"]), model("repair", ["surgical-repair"]),
+      model("semantic", ["semantic-verification"]), model("extractor", ["semantic-extraction"]),
+      model("auditor", ["semantic-extraction"])],
+    routes: { ...routes, semanticExtraction: { preferredModel: "extractor", fallbackModels: ["auditor"] },
+      semanticAudit: { preferredModel: "extractor", fallbackModels: ["auditor"] } },
+  });
+  assert(sharedFallbackAccepted.routes.semanticAudit?.fallbackModels?.[0] === "auditor",
+    "extraction and audit may share the same fallback engine after independent calls");
   let disabledRejected = false;
   try {
     validateModelCatalog({
@@ -83,5 +80,5 @@ export function runApplicationSelfTests(): { passed: number; names: string[] } {
     });
   } catch { disabledRejected = true; }
   assert(disabledRejected, "disabled route model must be rejected");
-  return { passed: 6, names: ["accept explicit allowlist", "reject model outside allowlist", "reject task capability mismatch", "reject disabled route model", "require distinct model for independent audit", "reject shared extraction fallback in audit route"] };
+  return { passed: 6, names: ["accept explicit allowlist", "reject model outside allowlist", "reject task capability mismatch", "reject disabled route model", "allow independent audit on selected model", "allow shared fallback after independent audit invocation"] };
 }
