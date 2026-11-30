@@ -758,8 +758,19 @@ async function runBatchedInterpretationAudit(args: {
         end: Math.max(sentence.end, proposition.sourceSpan.end),
       };
     });
-    const baseOffset = Math.min(...bounds.map((item) => item.start));
-    const endOffset = Math.max(...bounds.map((item) => item.end));
+    const coreStart = Math.min(...bounds.map((item) => item.start));
+    const coreEnd = Math.max(...bounds.map((item) => item.end));
+    const sentenceBoundary = /[.!?…][)"'»”’]*\\s+/gu;
+    const precedingBoundaries = [...args.sourceText.slice(0, coreStart).matchAll(sentenceBoundary)];
+    // Include one preceding sentence so pronouns and discourse references can be checked in context.
+    const baseOffset = precedingBoundaries.length >= 2
+      ? (precedingBoundaries[precedingBoundaries.length - 2].index ?? 0) + precedingBoundaries[precedingBoundaries.length - 2][0].length
+      : 0;
+    // Include one following sentence as context without adding it to the audited proposition batch.
+    const followingBoundary = sentenceBoundary.exec(args.sourceText.slice(coreEnd));
+    const endOffset = followingBoundary
+      ? coreEnd + followingBoundary.index + followingBoundary[0].length
+      : args.sourceText.length;
     const batchSourceText = args.sourceText.slice(baseOffset, endOffset);
     const localPropositions = batch.map((proposition) => ({
       ...proposition,
