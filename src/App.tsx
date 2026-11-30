@@ -59,6 +59,7 @@ import {
   type PromptTemplate,
 } from './utils/promptTemplates';
 import { PromptTemplateSidebar } from './components/PromptTemplateSidebar';
+import { UniversalPromptCompiler } from './components/UniversalPromptCompiler';
 
 /* ========================================================================= */
 /* TYPES                                                                     */
@@ -90,6 +91,7 @@ type TabId =
   | 'sandbox'
   | 'draft-workshop'
   | 'academic-39'
+  | 'prompt-compiler'
   | 'history';
 
 type FlagKey =
@@ -3306,6 +3308,7 @@ export default function App() {
     { id: 'sandbox', label: 'Гуманизатор текста', Icon: Sliders },
     { id: 'draft-workshop', label: 'Черновик', Icon: FileCode },
     { id: 'academic-39', label: 'Стиль 39 правил', Icon: BookOpen },
+    { id: 'prompt-compiler', label: 'UPC — Компилятор промптов', Icon: Sparkles },
     { id: 'history', label: `История (${history.length})`, Icon: History },
   ];
 
@@ -3407,7 +3410,7 @@ export default function App() {
 
       {/* Main Content */}
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row gap-6 items-start">
-        {isTemplateSidebarOpen && (
+        {isTemplateSidebarOpen && activeTab !== 'prompt-compiler' && (
           <PromptTemplateSidebar
             isOpen={isTemplateSidebarOpen}
             onToggleOpen={toggleTemplateSidebar}
@@ -4674,6 +4677,9 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* ==================== UNIVERSAL PROMPT COMPILER ==================== */}
+        {activeTab === 'prompt-compiler' && <UniversalPromptCompiler />}
 
         {/* ==================== TAB 6: HISTORY ==================== */}
         {activeTab === 'history' && (
