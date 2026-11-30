@@ -36,8 +36,10 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
       const reportProgress = request.signal ? progressBySignal.get(request.signal) : undefined;
       const lowerPrompt = request.prompt.toLocaleLowerCase("ru-RU");
       const chunkMatch = /STAGED EXTRACTION CHUNK (\d+)\/(\d+)/u.exec(request.prompt);
+      const completenessBatchMatch = /STAGED COMPLETENESS AUDIT BATCH (\d+)\/(\d+)/u.exec(request.prompt);
       const auditBatchMatch = /STAGED INTERPRETATION AUDIT BATCH (\d+)\/(\d+)/u.exec(request.prompt);
       const label = chunkMatch ? `semantic-extraction-chunk-${chunkMatch[1]}-of-${chunkMatch[2]}`
+        : completenessBatchMatch ? `completeness-audit-batch-${completenessBatchMatch[1]}-of-${completenessBatchMatch[2]}`
         : auditBatchMatch ? `interpretation-audit-batch-${auditBatchMatch[1]}-of-${auditBatchMatch[2]}`
         : lowerPrompt.includes("аудит полноты") ? "completeness-audit"
         : lowerPrompt.includes("аудит интерпретации") ? "interpretation-audit"
