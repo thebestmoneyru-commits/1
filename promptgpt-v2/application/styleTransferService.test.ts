@@ -4,6 +4,7 @@ import { analyzeStyleDNA } from "../style/styleDNAAnalyzer";
 import { createDonorStyleBaseline } from "../style/donorBaseline";
 import { buildCandidatePrompt } from "../style/candidateGenerator";
 import { stripLocalSourceTextFromCandidatePrompt } from "./routerAdapters";
+import { buildSemanticRestorationPrompt } from "../repair/semanticRestoration";
 import { StyleTransferService } from "./styleTransferService";
 import type { StyleTransferRequest } from "./applicationTypes";
 
@@ -37,6 +38,49 @@ function fixture() {
 
 export async function runStyleTransferServiceSelfTests(): Promise<{ passed: number; names: string[] }> {
   const names: string[] = [];
+
+  {
+    const { sourceText, request } = fixture();
+    const relationKey = "purpose:p-source->p-target";
+    const prompt = buildSemanticRestorationPrompt({
+      sourceText,
+      candidateText: sourceText,
+      inventory: request.inventory,
+      propositionAssessments: [],
+      relationAssessments: [{
+        relationKey,
+        status: "preserved",
+        outputEvidence: [],
+        fromEvidence: "человек стремится",
+        toEvidence: "достичь цели",
+        rationale: "Модель считает связь сохранённой.",
+        confidence: 0.99,
+      }],
+      structureIssues: [
+        `Связь ${relationKey}: доказательство или один из концов связи отсутствует в точном тексте кандидата.`,
+      ],
+      semanticReport: {
+        passed: false,
+        sourceLength: sourceText.length,
+        outputLength: sourceText.length,
+        anchorChecks: [],
+        propositionAssessments: [],
+        issues: [],
+        requiredAnchorsFound: 0,
+        requiredAnchorsTotal: 0,
+        mandatoryPropositionsPreserved: 0,
+        mandatoryPropositionsTotal: 0,
+        verificationVersion: "test",
+      },
+    });
+    assert(prompt.includes(`"relationKey": "${relationKey}"`),
+      "restoration prompt must include a relation rejected by the deterministic validator");
+    assert(prompt.includes('"status": "uncertain"') && prompt.includes('"modelStatus": "preserved"'),
+      "a model-preserved relation rejected by exact validation must be marked uncertain, not silently omitted");
+    assert(prompt.includes("independentValidationFindings"),
+      "restoration prompt must carry the exact deterministic reason for the relation failure");
+    names.push("semantic restoration includes deterministic failures despite model-preserved relation status");
+  }
 
   {
     const { sourceText, request } = fixture();

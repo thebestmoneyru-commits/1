@@ -857,6 +857,7 @@ export class StyleTransferService {
               inventory: request.inventory,
               propositionAssessments: currentAssessments,
               relationAssessments: currentRelationAssessments,
+              structureIssues: currentStructureReport.issues,
               semanticReport: currentEvaluation.semanticReport,
               donorBaseline: request.donorBaseline,
             });
