@@ -299,6 +299,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
             text: "город",
           },
         }]),
+        { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Проверка объекта остаётся подтверждённой." }] },
       ),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
@@ -834,6 +835,130 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   assert(repairedById.get("p2")?.qualifications.some((item) => item.value === "не более чем"), "restore 'не более чем' as a restriction");
   assert(repairedById.get("p3")?.qualifications.some((item) => item.value === "лишь"), "restore 'лишь' as a restriction");
   names.push("repair omitted modality and restriction markers from exact source evidence without weakening semantic checks");
+
+  {
+    const predicateSource = "Человек предстает лишь результатом случайной комбинации материи.";
+    const predicateIssue = {
+      propositionId: "p1", field: "predicate",
+      evidenceSpan: { start: predicateSource.indexOf("предстает"), end: predicateSource.indexOf("предстает") + "предстает лишь".length, text: "предстает лишь" },
+      explanation: "Частица «лишь» уже включена в qualifications и не должна входить в predicate.",
+    };
+    const predicatePrompts: string[] = [];
+    const predicatePrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        [{
+          id: "p1", summary: predicateSource,
+          sourceSpan: { start: 0, end: predicateSource.length, text: predicateSource },
+          subject: "Человек", predicate: "предстает лишь", object: "результатом случайной комбинации материи",
+          polarity: "positive", qualifications: [{ kind: "restriction", value: "лишь" }],
+          relations: [], mandatory: true,
+        }],
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1"], [predicateIssue]),
+        { decisions: [{ issueIndex: 0, classification: "already-grounded-in-sentence", explanation: "Грамматическое ядро «предстает» сохранено, ограничитель «лишь» также сохранён в qualifications; дублирование не меняет смысл." }] },
+        structureAudit(["p1"]),
+      ], predicatePrompts),
+      routes,
+      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+    )({ requestId: "predicate-restriction-duplicate", sourceText: predicateSource, donorText: donor });
+    assert(predicatePrepared.inventory.propositions[0]?.qualifications.some((item) => item.value === "лишь"), "the restriction must remain in qualifications");
+    assert(predicatePrompts[3]?.includes("Ограничительные частицы") && predicatePrompts[3]?.includes("не считай одно это дублирование"), "predicate adjudication must explicitly distinguish a duplicated restriction marker from a missing predicate");
+    names.push("accept predicate/qualification overlap when the grammatical predicate and restriction are both preserved");
+  }
+
+  {
+    const objectSource = "Наука обеспечивает удовлетворение постоянно расширяющегося спектра потребностей.";
+    const objectStart = objectSource.indexOf("постоянно");
+    const objectIssue = {
+      propositionId: "p1", field: "object",
+      evidenceSpan: { start: objectStart, end: objectSource.indexOf(".", objectStart), text: objectSource.slice(objectStart, objectSource.indexOf(".", objectStart)) },
+      explanation: "Объект дублирует часть квалификации.",
+    };
+    const objectPrompts: string[] = [];
+    const objectPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        [{
+          id: "p1", summary: objectSource,
+          sourceSpan: { start: 0, end: objectSource.length, text: objectSource },
+          subject: "Наука", predicate: "обеспечивает удовлетворение", object: "спектра потребностей",
+          polarity: "positive", qualifications: [{ kind: "degree", value: "постоянно расширяющегося" }],
+          relations: [], mandatory: true,
+        }],
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1"], [objectIssue]),
+        { decisions: [{ issueIndex: 0, classification: "already-preserved", explanation: "Именная группа полностью распределена между object и qualification." }] },
+        structureAudit(["p1"]),
+      ], objectPrompts),
+      routes,
+      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+    )({ requestId: "object-qualification-split", sourceText: objectSource, donorText: donor });
+    assert(objectPrepared.inventory.propositions[0]?.object === "спектра потребностей", "the grammatical object head must be preserved");
+    assert(objectPrepared.inventory.propositions[0]?.qualifications[0]?.value === "постоянно расширяющегося", "the dependent modifier must remain preserved");
+    assert(objectPrompts[3]?.includes("ALL PROPOSITIONS:") && objectPrompts[3]?.includes("containingSentence"), "object adjudication must receive full proposition context");
+    names.push("accept a complete object whose modifier is safely represented in qualifications");
+  }
+
+  {
+    const qualificationSource = "Смысл неизбежно редуцируется.";
+    const qualificationIssue = {
+      propositionId: "p1", field: "qualification",
+      evidenceSpan: { start: qualificationSource.indexOf("неизбежно"), end: qualificationSource.indexOf("неизбежно") + "неизбежно".length, text: "неизбежно" },
+      explanation: "Не отражено ограничительное/уточняющее значение.",
+    };
+    const qualificationPrepared = await createStyleTransferRequestPreparer(
+      fakeRouter(
+        [{
+          id: "p1", summary: qualificationSource,
+          sourceSpan: { start: 0, end: qualificationSource.length, text: qualificationSource },
+          subject: "Смысл", predicate: "неизбежно редуцируется",
+          polarity: "positive", qualifications: [], relations: [], mandatory: true,
+        }],
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1"], [qualificationIssue]),
+        { decisions: [{ issueIndex: 0, classification: "already-preserved", explanation: "Маркер неизбежности уже явно включён в predicate." }] },
+        structureAudit(["p1"]),
+      ),
+      routes,
+      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+    )({ requestId: "qualification-already-in-predicate", sourceText: qualificationSource, donorText: donor });
+    assert(qualificationPrepared.inventory.propositions[0]?.predicate === "неизбежно редуцируется", "the original predicate must remain unchanged");
+    names.push("accept a qualification finding when its exact meaning is already represented in predicate");
+  }
+
+  {
+    const objectSource = "Наука обеспечивает удовлетворение постоянно расширяющегося спектра потребностей.";
+    const objectStart = objectSource.indexOf("постоянно");
+    const objectIssue = {
+      propositionId: "p1", field: "object",
+      evidenceSpan: { start: objectStart, end: objectSource.indexOf(".", objectStart), text: objectSource.slice(objectStart, objectSource.indexOf(".", objectStart)) },
+      explanation: "В пропозиции отсутствует часть исходного дополнения.",
+    };
+    const prompts: string[] = [];
+    let blocked = false;
+    try {
+      await createStyleTransferRequestPreparer(
+        fakeRouterWithPromptCapture([
+          [{
+            id: "p1", summary: objectSource,
+            sourceSpan: { start: 0, end: objectSource.length, text: objectSource },
+            subject: "Наука", predicate: "обеспечивает удовлетворение", object: "спектра",
+            polarity: "positive", qualifications: [], relations: [], mandatory: true,
+          }],
+          { missingPropositions: [], missingRelations: [] },
+          interpretationAudit(["p1"], [objectIssue]),
+          { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Часть именной группы действительно отсутствует." }] },
+          { repairs: [] },
+        ], prompts),
+        routes,
+        { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+      )({ requestId: "object-genuine-omission", sourceText: objectSource, donorText: donor });
+    } catch (error) {
+      blocked = String(error).includes("potential source-interpretation error");
+    }
+    assert(blocked, "a confirmed missing object component must remain blocking when repair is absent");
+    assert(prompts[3]?.includes("гenuine-mismatch") || prompts[3]?.includes("genuine-mismatch"), "the independent adjudicator must classify genuine omissions explicitly");
+    names.push("retain fail-closed behavior for a genuinely incomplete object");
+  }
 
   let incompleteInterpretationRejected = false;
   try {
@@ -1770,6 +1895,10 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         },
       ]),
       { decisions: [{ issueIndex: 2, classification: "genuine-mismatch", explanation: "Слово «места» уже является субъектом; предикат — «не остается», а объект — «этическому идеалу»." }] },
+      { decisions: [
+        { issueIndex: 0, classification: "genuine-mismatch", explanation: "Творительный агент отсутствует в object." },
+        { issueIndex: 1, classification: "genuine-mismatch", explanation: "Дополнение «совести» отсутствует в object." },
+      ] },
       {
         repairs: [
           { propositionId: "p1", object: "строгими физико-химическими законами", hasObject: true },
@@ -1828,6 +1957,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         },
       ]),
       { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Нужен глагольный или связочный предикат." }] },
+      { decisions: [{ issueIndex: 1, classification: "genuine-mismatch", explanation: "Зависимая часть подлежащего не должна оставаться в object; требуется восстановить полное subject." }] },
       {
         repairs: [
           { propositionId: "p1", predicate: "служит для удовлетворения", object: "постоянно расширяющегося спектра потребностей", hasObject: true },
@@ -1897,6 +2027,10 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         },
       ]),
       { decisions: [{ issueIndex: 2, classification: "genuine-mismatch", explanation: "Direct object must not be merged into predicate." }] },
+      { decisions: [
+        { issueIndex: 0, classification: "genuine-mismatch", explanation: "Предикативный комплемент ошибочно включён в object." },
+        { issueIndex: 1, classification: "genuine-mismatch", explanation: "Обстоятельственная группа ошибочно включена в object." },
+      ] },
       {
         repairs: [
           { propositionId: "p1", predicate: "делая более разнообразным и приятным", object: "его", hasObject: true },
@@ -1941,6 +2075,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
       ],
       { missingPropositions: [], missingRelations: [] },
       nonBlockingAuditFinding,
+      { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Спорное поле требует ручной проверки и не должно автоматически сниматься." }] },
       { repairs: [] },
       structureAudit(["p1"]),
     ),
