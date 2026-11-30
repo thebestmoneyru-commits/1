@@ -348,7 +348,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           };
           record.diagnostics = {
             events: record.diagnostics?.events ?? [],
-            modelCalls: record.diagnostics?.modelCalls ?? result.modelCalls ?? [],
+            modelCalls: result.modelCalls ?? record.diagnostics?.modelCalls ?? [],
             trace: Array.isArray(result.trace) ? result.trace.map((event) => ({ ...event })) : (record.diagnostics?.trace ?? []),
             preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
           };
