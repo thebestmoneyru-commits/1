@@ -35,6 +35,8 @@ import {
   Clock,
   Eye,
   Trash2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { DetectorWorkbench } from './detectors/DetectorWorkbench';
 import { SlopTotalWorkbench } from './detectors/SlopTotalWorkbench';
@@ -1589,6 +1591,24 @@ function buildBackgroundDiagnosticSteps(diagnostics: any): ExtendedDiagnosticsLo
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('style-dna');
   const [activeWorkbenchDetector, setActiveWorkbenchDetector] = useState<string | null>(null);
+  const [areDetectorCardsCollapsed, setAreDetectorCardsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('promptgpt_detector_cards_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleDetectorCards = () => {
+    setAreDetectorCardsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('promptgpt_detector_cards_collapsed', String(next));
+      } catch {
+        /* Сохранение состояния сворачивания не должно блокировать интерфейс. */
+      }
+      return next;
+    });
+  };
 
   // Style DNA
   const [donorText, setDonorTextState] = useState<string>(() => {
@@ -3792,6 +3812,15 @@ export default function App() {
                   >
                     Сбросить щиты
                   </button>
+                  <button
+                    type="button"
+                    onClick={toggleDetectorCards}
+                    aria-expanded={!areDetectorCardsCollapsed}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 inline-flex items-center gap-1.5"
+                  >
+                    {areDetectorCardsCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+                    {areDetectorCardsCollapsed ? 'Развернуть детекторы' : 'Свернуть все детекторы'}
+                  </button>
                 </div>
               </div>
 
@@ -3826,7 +3855,12 @@ export default function App() {
                 </div>
               </div>
 
-              {renderDetectorCards(DETECTORS_LIST)}
+              {areDetectorCardsCollapsed ? (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-xs text-slate-400 flex items-center justify-between gap-3">
+                  <span>Карточки {DETECTORS_LIST.length} детекторов свёрнуты. Результаты и выбранные щиты сохранены.</span>
+                  <button type="button" onClick={toggleDetectorCards} className="text-indigo-300 hover:text-white font-semibold whitespace-nowrap">Развернуть</button>
+                </div>
+              ) : renderDetectorCards(DETECTORS_LIST)}
 
               {activeWorkbenchDetector && (
                 <DetectorWorkbench
@@ -4304,10 +4338,24 @@ export default function App() {
                     <Search className="h-3.5 w-3.5" />
                     <span>Выбранные ({activeShieldsCount})</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={toggleDetectorCards}
+                    aria-expanded={!areDetectorCardsCollapsed}
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 inline-flex items-center gap-1.5"
+                  >
+                    {areDetectorCardsCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+                    {areDetectorCardsCollapsed ? 'Развернуть' : 'Свернуть детекторы'}
+                  </button>
                 </div>
               </div>
 
-              {renderDetectorCards(DETECTORS_LIST)}
+              {areDetectorCardsCollapsed ? (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-xs text-slate-400 flex items-center justify-between gap-3">
+                  <span>Карточки {DETECTORS_LIST.length} детекторов свёрнуты. Результаты и выбранные щиты сохранены.</span>
+                  <button type="button" onClick={toggleDetectorCards} className="text-indigo-300 hover:text-white font-semibold whitespace-nowrap">Развернуть</button>
+                </div>
+              ) : renderDetectorCards(DETECTORS_LIST)}
 
               {activeWorkbenchDetector && (
                 <DetectorWorkbench
