@@ -51,7 +51,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   names.push("build source-bound inventory and donor baseline");
 
   {
-    const stagedSource = "Первое утверждение сохраняется.\\n\\nВторое утверждение сохраняется.";
+    const stagedSource = "Первое утверждение сохраняется.\n\nВторое утверждение сохраняется.";
     const firstSentence = "Первое утверждение сохраняется.";
     const secondSentence = "Второе утверждение сохраняется.";
     const stagedPrompts: string[] = [];
