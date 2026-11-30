@@ -806,7 +806,11 @@ async function runBatchedCompletenessAudit(args: {
     }
     const record = parsed as Record<string, unknown>;
     if (!Array.isArray(record.missingPropositions) || !Array.isArray(record.missingRelations)) {
-      throw new Error("Semantic completeness audit batch " + (batchIndex + 1) + "/" + chunks.length + " returned invalid result arrays.");
+      throw new Error(
+        "Semantic completeness audit batch " + (batchIndex + 1) + "/" + chunks.length +
+        " returned invalid result arrays (keys: " + Object.keys(record).join(", ") +
+        "; sourceLength: " + batchSourceText.length + ").",
+      );
     }
 
     const normalized = normalizeModelExtractedPropositions(batchSourceText, record.missingPropositions);
