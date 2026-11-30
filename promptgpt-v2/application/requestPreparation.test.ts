@@ -89,8 +89,8 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     assert(stagedProps[0]?.id === "p1" && stagedProps[1]?.id === "p2", "chunk-local IDs must be remapped to globally unique IDs");
     assert(stagedProps[1]?.sourceSpan.start === stagedSource.indexOf(secondSentence), "later chunk offsets must be restored to original source coordinates");
     assert(stagedProps[1]?.sourceSpan.text === secondSentence, "later chunk sourceSpan must remain an exact source substring");
-    const globalStructurePrompt = stagedPrompts[4] ?? "";
-    assert(globalStructurePrompt.includes("SOURCE TEXT:") && globalStructurePrompt.includes(JSON.stringify(stagedSource)), "the structural audit must still receive the complete original source after staged extraction");
+    const globalStructurePrompt = stagedPrompts.find((item) => item.includes("RELATION KEYS:")) ?? "";
+    assert(Boolean(globalStructurePrompt) && globalStructurePrompt.includes("SOURCE TEXT:") && globalStructurePrompt.includes(JSON.stringify(stagedSource)), "the structural audit must still receive the complete original source after staged extraction");
     assert(globalStructurePrompt.includes('"id":"p1"') && globalStructurePrompt.includes('"id":"p2"'), "the structural audit must receive the merged global proposition inventory, not a local chunk");
     assert(globalStructurePrompt.includes("relation-omission") && globalStructurePrompt.includes("RELATION KEYS:"), "the global structural audit must retain cross-proposition omission and relation-key checks");
     assert(!globalStructurePrompt.includes("STAGED STRUCTURE AUDIT BATCH"), "structural auditing must not be presented as safely batched without a cross-batch reconciliation design");
