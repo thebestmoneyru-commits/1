@@ -425,7 +425,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           appendJobCheckpoint(record, {
             phase: "finalization",
             stage: "final-decision",
-            status: result.status === "accepted" ? "completed" : result.status === "cancelled" ? "warning" : "failed",
+            status: result.status === "cancelled" ? "warning" : "completed",
             at: finishedAt,
             durationMs: Math.max(0, finishedAt - record.startedAt),
             summary: `Итог: ${result.status}; кандидатов: ${result.candidates.length}; вызовов модели: ${(result.modelCalls ?? []).length}.`,
@@ -435,6 +435,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           options.onError?.(error);
           const classified = classifyRouterFailure(error);
           const finishedAt = Date.now();
+          const failedDuringStage = record.stage;
           record.status = "failed";
           record.stage = "failed";
           record.httpStatus = classified.status;
@@ -456,7 +457,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             };
           }
           appendJobCheckpoint(record, {
-            phase: record.stage === "preparing" ? "preparation" : "execution",
+            phase: failedDuringStage === "preparing" ? "preparation" : "execution",
             stage: "job-failed",
             status: "failed",
             at: finishedAt,
