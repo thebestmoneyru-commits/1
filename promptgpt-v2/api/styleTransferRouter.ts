@@ -349,7 +349,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           record.diagnostics = {
             events: record.diagnostics?.events ?? [],
             modelCalls: record.diagnostics?.modelCalls ?? result.modelCalls ?? [],
-            trace: result.trace.map((event) => ({ ...event })),
+            trace: Array.isArray(result.trace) ? result.trace.map((event) => ({ ...event })) : (record.diagnostics?.trace ?? []),
             preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
           };
           record.updatedAt = finishedAt;
