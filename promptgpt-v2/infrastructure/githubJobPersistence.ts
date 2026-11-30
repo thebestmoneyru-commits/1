@@ -121,8 +121,14 @@ export function createGitHubJobPersistence(config: {
       for (const path of paths) {
         const response = await request(apiPath(path) + `?ref=${encodeURIComponent(branch)}`);
         const file = await response.json() as { content?: string; encoding?: string; sha?: string };
-        if (!file.content || file.encoding !== "base64") continue;
-        const decoded = Buffer.from(file.content.replace(/\n/g, ""), "base64").toString("utf8");
+        let encodedContent = file.content;
+        if ((!encodedContent || file.encoding !== "base64") && file.sha) {
+          const blobResponse = await request(`${GITHUB_API}/repos/${repository}/git/blobs/${file.sha}`);
+          const blob = await blobResponse.json() as { content?: string; encoding?: string };
+          if (blob.encoding === "base64") encodedContent = blob.content;
+        }
+        if (!encodedContent) throw new Error(`GitHub job snapshot is unreadable: ${path}`);
+        const decoded = Buffer.from(encodedContent.replace(/\n/g, ""), "base64").toString("utf8");
         const parsed = JSON.parse(decoded) as { schemaVersion?: number; record?: StoredJob };
         if (parsed.schemaVersion !== 1 || !parsed.record?.jobId) continue;
         const record = parsed.record;
