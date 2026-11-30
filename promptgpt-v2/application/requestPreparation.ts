@@ -808,7 +808,7 @@ async function runBatchedCompletenessAudit(args: {
     if (!Array.isArray(record.missingPropositions) || !Array.isArray(record.missingRelations)) {
       throw new Error(
         "Semantic completeness audit batch " + (batchIndex + 1) + "/" + chunks.length +
-        " returned invalid result arrays (keys: " + Object.keys(record).join(", ") +
+        " returned invalid missingPropositions/missingRelations result arrays (keys: " + Object.keys(record).join(", ") +
         "; sourceLength: " + batchSourceText.length + ").",
       );
     }
