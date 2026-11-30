@@ -2341,7 +2341,7 @@ export function createStyleTransferRequestPreparer(
             const targetPropositions = workingPropositions.filter((item) => batchIdSet.has(item.id));
             const contextRanges = targetPropositions.map((item) => getSentenceBounds(sourceText, item.sourceSpan.start));
             const uniqueContextRanges = [...new Map(
-              contextRanges.map((range) => [`${range.start}:${range.end}`, range]),
+              contextRanges.map((range) => [`${range.start}:${range.end}`, range] as const),
             ).values()];
             const sourceContexts = uniqueContextRanges.map((range) => ({
               start: range.start,
