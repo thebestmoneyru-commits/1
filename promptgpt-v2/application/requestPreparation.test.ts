@@ -69,6 +69,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         qualifications: [], relations: [], mandatory: true,
       }],
       { missingPropositions: [], missingRelations: [] },
+      { missingPropositions: [], missingRelations: [] },
       interpretationAudit(["p1", "p2"]),
       structureAudit(["p1", "p2"]),
     ];
@@ -82,17 +83,18 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
       },
     )({ requestId: "staged-extraction-test", sourceText: stagedSource, donorText: donor });
     const stagedProps = stagedPrepared.inventory.propositions;
-    assert(stagedPrompts.length === 5, "staged extraction must use two extraction calls followed by the three global audit calls");
+    assert(stagedPrompts.length === 6, "staged extraction and completeness checks must use two extraction calls, two completeness batches, then the two global semantic audits");
     assert(stagedPrompts[0]?.includes("STAGED EXTRACTION CHUNK 1/2"), "first extraction prompt must identify its chunk");
     assert(stagedPrompts[1]?.includes("STAGED EXTRACTION CHUNK 2/2"), "second extraction prompt must identify its chunk");
     assert(stagedProps.length === 2, "all chunk propositions must be merged");
     assert(stagedProps[0]?.id === "p1" && stagedProps[1]?.id === "p2", "chunk-local IDs must be remapped to globally unique IDs");
     assert(stagedProps[1]?.sourceSpan.start === stagedSource.indexOf(secondSentence), "later chunk offsets must be restored to original source coordinates");
     assert(stagedProps[1]?.sourceSpan.text === secondSentence, "later chunk sourceSpan must remain an exact source substring");
-    assert(stagedPrompts[4]?.includes("SOURCE TEXT:") && stagedPrompts[4]?.includes(stagedSource), "the structural audit must still receive the complete original source after staged extraction");
-    assert(stagedPrompts[4]?.includes('"id":"p1"') && stagedPrompts[4]?.includes('"id":"p2"'), "the structural audit must receive the merged global proposition inventory, not a local chunk");
-    assert(stagedPrompts[4]?.includes("relation-omission") && stagedPrompts[4]?.includes("RELATION KEYS:"), "the global structural audit must retain cross-proposition omission and relation-key checks");
-    assert(!stagedPrompts[4]?.includes("STAGED STRUCTURE AUDIT BATCH"), "structural auditing must not be presented as safely batched without a cross-batch reconciliation design");
+    const globalStructurePrompt = stagedPrompts[5] ?? "";
+    assert(globalStructurePrompt.includes("SOURCE TEXT:") && globalStructurePrompt.includes(stagedSource), "the structural audit must still receive the complete original source after staged extraction");
+    assert(globalStructurePrompt.includes('"id":"p1"') && globalStructurePrompt.includes('"id":"p2"'), "the structural audit must receive the merged global proposition inventory, not a local chunk");
+    assert(globalStructurePrompt.includes("relation-omission") && globalStructurePrompt.includes("RELATION KEYS:"), "the global structural audit must retain cross-proposition omission and relation-key checks");
+    assert(!globalStructurePrompt.includes("STAGED STRUCTURE AUDIT BATCH"), "structural auditing must not be presented as safely batched without a cross-batch reconciliation design");
     names.push("extract long source sequentially, remap IDs, restore UTF-16 offsets, and retain global audits");
   }
 
