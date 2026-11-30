@@ -1,4 +1,5 @@
 import type { Proposition } from "../types";
+import { splitParagraphs } from "../style/tokenizer";
 import { getLogicalRelationAuditKey } from "./semanticStructureAudit";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -287,14 +288,46 @@ export function normalizeModelInterpretationAudit(
 ): unknown {
   if (!isRecord(raw) || !Array.isArray(raw.issues)) return raw;
   const byId = new Map(propositions.map((item) => [item.id, item]));
+  const sentences = splitParagraphs(sourceText).flatMap((paragraph) => paragraph.sentences);
   return {
     ...raw,
     issues: raw.issues.map((entry) => {
       if (!isRecord(entry)) return entry;
       const prop = typeof entry.propositionId === "string" ? byId.get(entry.propositionId) : undefined;
+      let resolved = resolveVerbatimSpan(
+        sourceText,
+        entry.evidenceSpan,
+        prop?.sourceSpan,
+        prop?.sourceSpan.start ?? 0,
+        true,
+      );
+      if (
+        prop &&
+        isRecord(resolved) &&
+        Number.isInteger(resolved.start) &&
+        Number.isInteger(resolved.end) &&
+        !((resolved.start as number) < prop.sourceSpan.end && (resolved.end as number) > prop.sourceSpan.start)
+      ) {
+        const overlappingSentences = sentences.filter(
+          (sentence) => sentence.start < prop.sourceSpan.end && sentence.end > prop.sourceSpan.start,
+        );
+        if (overlappingSentences.length > 0) {
+          const sentenceRange = {
+            start: overlappingSentences[0].start,
+            end: overlappingSentences[overlappingSentences.length - 1].end,
+          };
+          resolved = resolveVerbatimSpan(
+            sourceText,
+            resolved,
+            sentenceRange,
+            prop.sourceSpan.start,
+            true,
+          );
+        }
+      }
       return {
         ...entry,
-        evidenceSpan: resolveVerbatimSpan(sourceText, entry.evidenceSpan, prop?.sourceSpan),
+        evidenceSpan: resolved,
       };
     }),
   };

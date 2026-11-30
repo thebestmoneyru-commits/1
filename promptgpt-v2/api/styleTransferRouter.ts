@@ -1,8 +1,31 @@
 import express, { type ErrorRequestHandler, type Request, type Response, type RequestHandler, type Router } from "express";
 import crypto from "node:crypto";
 import type { StyleTransferService } from "../application/styleTransferService";
-import type { StyleTransferRequest, StyleTransferResponse } from "../application/applicationTypes";
+import type { ModelCallDiagnostic, StyleTransferRequest, StyleTransferResponse, TransferTraceEvent } from "../application/applicationTypes";
 import { ModelRouterError } from "../infrastructure/modelRouter";
+
+export interface StyleTransferJobCheckpoint {
+  sequence: number;
+  id: string;
+  phase: "preparation" | "execution" | "finalization";
+  stage: string;
+  status: "running" | "completed" | "failed" | "warning";
+  at: number;
+  durationMs?: number;
+  modelCallCount: number;
+  traceEventCount: number;
+  summary: string;
+}
+
+export interface StyleTransferJobDiagnostics {
+  events: Array<{ stage: string; status: "running" | "completed" | "failed" | "warning"; at: number; durationMs?: number; detail: string }>;
+  modelCalls: ModelCallDiagnostic[];
+  trace: TransferTraceEvent[];
+  /** Bounded, content-free checkpoints for inspecting and locating completed pipeline steps. */
+  checkpoints: StyleTransferJobCheckpoint[];
+  currentCall?: { label: string; requestedModel: string; startedAt: number };
+  preparationDurationMs?: number;
+}
 
 export interface StyleTransferJobRecord {
   jobId: string;
@@ -14,6 +37,7 @@ export interface StyleTransferJobRecord {
   completedAt?: number;
   httpStatus?: number;
   result?: StyleTransferResponse;
+  diagnostics?: StyleTransferJobDiagnostics;
   error?: { code: string; message: string };
 }
 

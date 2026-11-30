@@ -4,6 +4,7 @@
  */
 
 import express from 'express';
+import http from 'http';
 import dotenv from 'dotenv';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import path from 'path';
@@ -386,7 +387,9 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
       // Limited donors may still produce an exploratory draft, but CandidateEvaluator
       // blocks automatic acceptance unless the corpus is genuinely sufficient.
       requireSufficientDonor: false,
-      stopOnAuditFindings: true,
+      // Run all audits and bounded repairs, surfacing residual audit disagreements as
+      // preparationWarnings rather than blocking style transfer generation.
+      stopOnAuditFindings: false,
       completenessAudit: true,
       interpretationAudit: true,
       structureAudit: true,
@@ -401,8 +404,12 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
 }
 
 if (process.env.GEMINI_API_KEY?.trim()) {
-  // Pre-warm default model router
-  getOrCreateV2RouterForModel(V2_MODEL_ID);
+  try {
+    // Pre-warm default model router without risking process startup on init failure
+    getOrCreateV2RouterForModel(V2_MODEL_ID);
+  } catch (v2InitErr) {
+    console.error('[PROMPTGPT v2 Pre-warm Error]', v2InitErr);
+  }
 
   app.use('/api/v2/style-transfer', (req, res, next) => {
     const rawRequested = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
@@ -415,7 +422,17 @@ if (process.env.GEMINI_API_KEY?.trim()) {
         },
       });
     }
-    return getOrCreateV2RouterForModel(resolvedModel)(req, res, next);
+    try {
+      return getOrCreateV2RouterForModel(resolvedModel)(req, res, next);
+    } catch (v2Err) {
+      console.error('[PROMPTGPT v2 Router Error]', v2Err);
+      return res.status(503).json({
+        error: {
+          code: 'V2_ROUTER_UNAVAILABLE',
+          message: 'Маршрутизатор PROMPTGPT v2 временно недоступен.',
+        },
+      });
+    }
   });
 } else {
   app.use('/api/v2/style-transfer', (_req, res) => {
@@ -3743,18 +3760,102 @@ app.use((req, res, next) => {
   );
 });
 
-const server = app.listen(PORT, HOST, () => {
-  console.log(
-    `Server listening immediately on http://${HOST}:${PORT}`
-  );
-});
-
+const server = http.createServer(app);
 server.requestTimeout = 10 * 60 * 1000;
 server.headersTimeout = 65_000;
 
-server.on('error', (err: any) => {
-  console.error('[Server Listen Error]:', err);
+let isListening = false;
+let isShuttingDown = false;
+let listenRetryTimer: NodeJS.Timeout | null = null;
+let listenAttempts = 0;
+const MAX_LISTEN_ATTEMPTS = 24;
+const LISTEN_RETRY_DELAY_MS = 250;
+
+function startListening() {
+  if (isShuttingDown || isListening) return;
+  server.listen(PORT, HOST);
+}
+
+server.on('listening', () => {
+  isListening = true;
+  if (listenRetryTimer) {
+    clearTimeout(listenRetryTimer);
+    listenRetryTimer = null;
+  }
+  console.log(`Server listening immediately on http://${HOST}:${PORT}`);
 });
+
+server.on('error', (err: NodeJS.ErrnoException) => {
+  if (err?.code === 'EADDRINUSE' && !isShuttingDown && listenAttempts < MAX_LISTEN_ATTEMPTS) {
+    listenAttempts += 1;
+    console.warn(
+      `[Server Listen] Port ${PORT} busy during restart (attempt ${listenAttempts}/${MAX_LISTEN_ATTEMPTS}); retrying in ${LISTEN_RETRY_DELAY_MS}ms...`
+    );
+    listenRetryTimer = setTimeout(() => {
+      listenRetryTimer = null;
+      startListening();
+    }, LISTEN_RETRY_DELAY_MS);
+    return;
+  }
+  console.error('[Server Listen Error]:', err);
+  if (!isListening) {
+    process.exit(1);
+  }
+});
+
+async function shutdownServer(signal: string) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Server Shutdown] Received ${signal}, releasing port ${PORT}...`);
+
+  if (listenRetryTimer) {
+    clearTimeout(listenRetryTimer);
+    listenRetryTimer = null;
+  }
+
+  const forceExitTimer = setTimeout(() => {
+    process.exit(0);
+  }, 1500);
+  forceExitTimer.unref();
+
+  try {
+    await viteServerInstance?.close();
+  } catch (viteCloseErr) {
+    console.error('[Vite Shutdown Error]:', viteCloseErr);
+  }
+
+  try {
+    server.closeAllConnections?.();
+    if (server.listening) {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+  } catch (httpCloseErr) {
+    console.error('[HTTP Shutdown Error]:', httpCloseErr);
+  }
+
+  clearTimeout(forceExitTimer);
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => {
+  void shutdownServer('SIGTERM');
+});
+process.on('SIGINT', () => {
+  void shutdownServer('SIGINT');
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[Unhandled Rejection]:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Uncaught Exception]:', err);
+  if (!isListening) {
+    process.exit(1);
+  }
+});
+
+startListening();
 
 if (!isProductionRuntime) {
   try {

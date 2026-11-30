@@ -1226,7 +1226,7 @@ export function createStyleTransferRequestPreparer(
         sourceText,
         workingPropositions,
         normalizedInterpretation,
-        { allowOutOfSpanSubjectPredicateEvidence: true },
+        { allowOutOfSpanSubjectPredicateEvidence: true, allowSameSentenceEvidence: true },
       );
 
       // One bounded recovery pass is allowed only for audit bookkeeping and
@@ -1262,7 +1262,7 @@ export function createStyleTransferRequestPreparer(
             "Исправь только технические дефекты отчёта независимого аудита интерпретации.",
             "Разрешено исправить checkedPropositionIds и evidenceSpan существующих замечаний. Запрещено менять propositionId, field, explanation, порядок замечаний, их количество или смысл. Не добавляй и не удаляй замечания.",
             "checkedPropositionIds должен содержать каждый ID из PROPOSITIONS ровно один раз и не содержать других ID.",
-            "Каждый evidenceSpan должен быть дословной непрерывной подстрокой SOURCE TEXT с точными UTF-16 start/end. Для полей, кроме subject и predicate, свидетельство должно пересекаться с sourceSpan указанной пропозиции. Для subject/predicate допускается общий член того же предложения, если он синтаксически относится к пропозиции.",
+            "Каждый evidenceSpan должен быть дословной непрерывной подстрокой SOURCE TEXT с точными UTF-16 start/end, пересекающейся с sourceSpan указанной пропозиции или находящейся в том же предложении исходного текста.",
             "Не исправляй сами пропозиции и не пересматривай выводы аудита. Если точный фрагмент для существующего замечания подобрать нельзя, не выдумывай свидетельство.",
             "Верни полный отчёт в исходном порядке: {checkedPropositionIds:[...],issues:[{propositionId,field,evidenceSpan:{start,end,text},explanation}]}",
             "SOURCE TEXT:", JSON.stringify(sourceText),
@@ -1319,7 +1319,7 @@ export function createStyleTransferRequestPreparer(
             sourceText,
             workingPropositions,
             normalizedInterpretation,
-            { allowOutOfSpanSubjectPredicateEvidence: true },
+            { allowOutOfSpanSubjectPredicateEvidence: true, allowSameSentenceEvidence: true },
           );
         }
       }

@@ -68,5 +68,54 @@ export function runPropositionInterpretationAuditSelfTests(): { passed: number; 
   assert(!unknownId.valid, "findings must refer to known proposition IDs");
   names.push("reject findings for unknown proposition IDs");
 
+  const compoundSource = "По словам очевидцев, утром приказ отменили, поэтому отряд остался в лагере.";
+  const clauseStart = compoundSource.indexOf("поэтому отряд остался");
+  const compoundProps: Proposition[] = [
+    {
+      id: "p1", summary: "Утром приказ отменили",
+      sourceSpan: { start: compoundSource.indexOf("утром"), end: compoundSource.indexOf(", поэтому"), text: "утром приказ отменили" },
+      subject: "неуказанный субъект", predicate: "отменили", object: "приказ", polarity: "positive",
+      qualifications: [{ kind: "time", value: "утром" }], relations: [], mandatory: true,
+    },
+    {
+      id: "p2", summary: "Отряд остался в лагере",
+      sourceSpan: { start: clauseStart + "поэтому ".length, end: compoundSource.length - 1, text: "отряд остался в лагере" },
+      subject: "отряд", predicate: "остался", object: "в лагере", polarity: "positive",
+      qualifications: [], relations: [], mandatory: true,
+    },
+  ];
+  const sameSentenceAccepted = validatePropositionInterpretationAudit(
+    compoundSource,
+    compoundProps,
+    {
+      checkedPropositionIds: ["p1", "p2"],
+      issues: [{
+        propositionId: "p2",
+        field: "attribution",
+        evidenceSpan: { start: 0, end: "По словам очевидцев".length, text: "По словам очевидцев" },
+        explanation: "Упущена атрибуция в начале того же предложения.",
+      }],
+    },
+    { allowSameSentenceEvidence: true },
+  );
+  assert(sameSentenceAccepted.valid, "same-sentence evidence outside narrow clause sourceSpan must be accepted when enabled");
+
+  const crossSentenceStillRejected = validatePropositionInterpretationAudit(
+    source,
+    propositions,
+    {
+      checkedPropositionIds: ["p1", "p2"],
+      issues: [{
+        propositionId: "p2",
+        field: "attribution",
+        evidenceSpan: { start: 0, end: 25, text: source.slice(0, 25) },
+        explanation: "Атрибуция не подтверждена.",
+      }],
+    },
+    { allowSameSentenceEvidence: true },
+  );
+  assert(!crossSentenceStillRejected.valid, "cross-sentence evidence must remain rejected even when allowSameSentenceEvidence is enabled");
+  names.push("accept same-sentence evidence when enabled while rejecting cross-sentence findings");
+
   return { passed: names.length, names };
 }

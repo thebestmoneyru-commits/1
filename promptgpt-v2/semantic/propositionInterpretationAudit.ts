@@ -1,4 +1,5 @@
 import type { Proposition, TextSpan } from "../types";
+import { splitParagraphs } from "../style/tokenizer";
 
 export type PropositionInterpretationField =
   | "subject"
@@ -58,7 +59,10 @@ export function validatePropositionInterpretationAudit(
   sourceText: string,
   propositions: readonly Proposition[],
   input: unknown,
-  options: { allowOutOfSpanSubjectPredicateEvidence?: boolean } = {},
+  options: {
+    allowOutOfSpanSubjectPredicateEvidence?: boolean;
+    allowSameSentenceEvidence?: boolean;
+  } = {},
 ): PropositionInterpretationAuditValidation {
   const errors: string[] = [];
   if (!isRecord(input) || !Array.isArray(input.checkedPropositionIds) || !Array.isArray(input.issues)) {
@@ -79,6 +83,10 @@ export function validatePropositionInterpretationAudit(
   for (const id of expected) {
     if (!checkedSet.has(id)) errors.push(`Аудит не подтвердил проверку пропозиции ${id}.`);
   }
+
+  const sentences = options.allowSameSentenceEvidence
+    ? splitParagraphs(sourceText).flatMap((paragraph) => paragraph.sentences)
+    : [];
 
   const issues: PropositionInterpretationIssue[] = [];
   for (const [index, raw] of input.issues.entries()) {
@@ -112,7 +120,16 @@ export function validatePropositionInterpretationAudit(
     const mayUseSentenceScopedEvidence =
       options.allowOutOfSpanSubjectPredicateEvidence === true &&
       (field === "subject" || field === "predicate");
-    if (!overlaps && !mayUseSentenceScopedEvidence) {
+    const overlapsContainingSentence =
+      options.allowSameSentenceEvidence === true &&
+      sentences.some(
+        (sentence) =>
+          sentence.start < proposition.sourceSpan.end &&
+          sentence.end > proposition.sourceSpan.start &&
+          (span.start as number) < sentence.end &&
+          (span.end as number) > sentence.start,
+      );
+    if (!overlaps && !mayUseSentenceScopedEvidence && !overlapsContainingSentence) {
       errors.push(`Замечание аудита #${index + 1} указывает на фрагмент вне исходного свидетельства пропозиции ${propositionId}.`);
       continue;
     }
