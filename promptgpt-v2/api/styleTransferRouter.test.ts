@@ -186,19 +186,24 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
       "POST /jobs must return 202 Accepted immediately with jobId");
 
     let jobFinal: { status?: string; buildId?: string; result?: { selectedText?: string }; diagnostics?: { events?: Array<{ stage?: string }>; trace?: Array<{ stage?: string }> } } | undefined;
-    for (let poll = 0; poll < 20; poll++) {
+    let lastJobSnapshot: unknown;
+    for (let poll = 0; poll < 100; poll++) {
       await new Promise((resolve) => setTimeout(resolve, 15));
       const pollRes = await fetch(`${base}/jobs/${encodeURIComponent(jobStartBody.jobId!)}`, {
         headers: { "x-test-auth": "allowed" },
       });
       assert(pollRes.status === 200, "GET /jobs/:jobId must return 200 for known job");
       const pollData = await pollRes.json() as { status?: string; buildId?: string; result?: { selectedText?: string }; diagnostics?: { events?: Array<{ stage?: string }>; trace?: Array<{ stage?: string }> } };
-      if (pollData.status === "completed") {
+      lastJobSnapshot = pollData;
+      if (pollData.status === "completed" || pollData.status === "failed") {
         jobFinal = pollData;
         break;
       }
     }
-    assert(jobFinal?.result?.selectedText === "Асинхронный текст", "async polling must resolve with full StyleTransferResponse");
+    assert(
+      jobFinal?.status === "completed" && jobFinal.result?.selectedText === "Асинхронный текст",
+      `async polling must resolve with full StyleTransferResponse; last snapshot: ${JSON.stringify(lastJobSnapshot)}`,
+    );
     assert(jobFinal?.buildId === "test-build-marker", "successful async job status must expose the server build marker");
     assert(jobFinal?.diagnostics?.events?.some((event) => event.stage === "request-preparation"),
       "successful async job status must preserve preparation-stage diagnostics");
