@@ -1047,8 +1047,11 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
       generation: { ...request.generation, candidateCount: 1, adaptive: true },
     });
     assert(
-      restorationCalls === 2 && result.status === "accepted" && result.selectedText === restoredRetryText,
-      "semantic restoration must retry once after transient 503 UNAVAILABLE",
+      restorationCalls === 2 &&
+      result.status === "needs-review" &&
+      result.bestAvailableText === restoredRetryText &&
+      result.candidates[0]?.finalEvaluation.semanticReport.passed === true,
+      "semantic restoration must retry once after transient 503 UNAVAILABLE; restored meaning is retained, while the near-copy form remains review-only",
     );
     names.push("semantic restoration retries once on transient 503 error");
   }
