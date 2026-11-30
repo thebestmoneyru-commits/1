@@ -2401,18 +2401,22 @@ export function createStyleTransferRequestPreparer(
             let batchRepairParsed: unknown;
             try {
               batchRepairParsed = parseJsonUnknown(fieldRepairResponse.text);
-            } catch (error) {
-              throw new Error("Semantic interpretation field-repair batch returned invalid JSON: " +
-                (error instanceof Error ? error.message : "unknown parse error"));
+            } catch {
+              batchRepairParsed = undefined;
             }
             const batchRepairs = batchRepairParsed && typeof batchRepairParsed === "object" &&
               !Array.isArray(batchRepairParsed) && Array.isArray((batchRepairParsed as Record<string, unknown>).repairs)
               ? (batchRepairParsed as { repairs: unknown[] }).repairs
               : undefined;
-            if (!batchRepairs || batchRepairs.length > batchIds.length) {
-              throw new Error("Semantic interpretation field-repair batch returned an invalid repairs array.");
+            if (batchRepairs && batchRepairs.length <= batchIds.length) {
+              rawRepairs.push(...batchRepairs);
+            } else {
+              // Preserve the prior fail-closed path: a malformed/oversized repair response
+              // never mutates propositions; the unchanged findings remain blocking below.
+              preparationWarnings.push(
+                `[Аудит интерпретации — пакет исправления пропозиций ${batchStart / repairBatchSize + 1}] Некорректный ответ; правка не применена.`,
+              );
             }
-            rawRepairs.push(...batchRepairs);
           }
 
           if (rawRepairs && rawRepairs.length > 0 && rawRepairs.length <= flaggedPropositionIds.length) {
