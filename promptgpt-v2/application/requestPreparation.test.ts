@@ -192,7 +192,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
           sourceSpan: { start: thirdStart, end: thirdStart + thirdText.length, text: thirdText },
         }],
         interpretationAudit(["p1", "p2", "p3"]),
-        structureAudit(["p1", "p2", "p3"]),
+        { checkedPropositionIds: ["p1", "p2", "p3"], checkedRelationKeys: [JSON.stringify(["cause", "p1", "p2", "потому что"])], issues: [] },
       ], prompts),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
