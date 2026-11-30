@@ -275,6 +275,11 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
                 modelCalls: progress.modelCalls,
                 trace: record.diagnostics?.trace ?? [],
                 ...(progress.currentCall ? { currentCall: progress.currentCall } : {}),
+                ...(progress.event.stage === "request-preparation" && progress.event.durationMs !== undefined
+                  ? { preparationDurationMs: progress.event.durationMs }
+                  : record.diagnostics?.preparationDurationMs !== undefined
+                    ? { preparationDurationMs: record.diagnostics.preparationDurationMs }
+                    : {}),
               };
               record.updatedAt = Date.now();
             },
