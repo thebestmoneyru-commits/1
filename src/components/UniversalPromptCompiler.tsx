@@ -4,7 +4,32 @@ import {
   compileUniversalPrompt,
   EMPTY_UPC_FORM,
   type UPCForm,
+  type UPCDomain,
+  type UPCStrategy,
 } from "../utils/upcPromptCompiler";
+
+const domainOptions: Array<{ value: UPCDomain; label: string }> = [
+  { value: "software/code", label: "Разработка / код" },
+  { value: "data", label: "Данные" },
+  { value: "business", label: "Бизнес" },
+  { value: "marketing", label: "Маркетинг" },
+  { value: "legal", label: "Право" },
+  { value: "medical", label: "Медицина" },
+  { value: "finance", label: "Финансы" },
+  { value: "education", label: "Образование" },
+  { value: "operations", label: "Операции / процессы" },
+  { value: "other", label: "Другое" },
+];
+
+const strategyOptions: Array<{ value: UPCStrategy; label: string }> = [
+  { value: "ANALYTICAL", label: "Аналитическая" },
+  { value: "CREATIVE", label: "Творческая" },
+  { value: "ENGINEERING", label: "Инженерная" },
+  { value: "PLANNING", label: "Планирование" },
+  { value: "TEACHING", label: "Обучение" },
+  { value: "NEGOTIATION", label: "Переговоры" },
+  { value: "DATA", label: "Работа с данными" },
+];
 
 const STORAGE_KEY = "promptgpt_upc_draft_v1";
 const SESSION_KEY = "promptgpt_upc_session_draft_v1";
@@ -150,6 +175,36 @@ export const UniversalPromptCompiler: React.FC = () => {
       </section>
 
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl">
+        <div className="mb-4 grid grid-cols-1 gap-4 border-b border-slate-800 pb-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-2 block text-xs font-semibold text-slate-300">Домен задачи</span>
+            <select
+              value={form.domainOverride}
+              onChange={(event) => {
+                setForm((current) => ({ ...current, domainOverride: event.target.value as UPCDomain | "" }));
+                setCopied(false);
+              }}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs text-slate-200 outline-none focus:border-indigo-500"
+            >
+              <option value="">Автоматически определить</option>
+              {domainOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-2 block text-xs font-semibold text-slate-300">Стратегия компиляции</span>
+            <select
+              value={form.strategyOverride}
+              onChange={(event) => {
+                setForm((current) => ({ ...current, strategyOverride: event.target.value as UPCStrategy | "" }));
+                setCopied(false);
+              }}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs text-slate-200 outline-none focus:border-indigo-500"
+            >
+              <option value="">Автоматически выбрать</option>
+              {strategyOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+        </div>
         <div className="mb-4 flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
             <h3 className="text-sm font-bold text-white">Основные параметры задачи</h3>
