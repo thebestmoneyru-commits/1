@@ -940,7 +940,8 @@ async function runBatchedCompletenessAudit(args: {
         responseSchema: SPAN_REPAIR_RESPONSE_SCHEMA,
         thinking: args.thinking,
         timeoutMs: args.timeoutMs,
-        maxAttemptsPerModel: 1,
+        maxAttemptsPerModel: 2,
+        // Retry one transient provider outage before failing the source-bound preparation step.
         signal: args.signal,
       });
       if (args.signal?.aborted) throw new Error("Request preparation was cancelled.");
@@ -1633,7 +1634,8 @@ export function createStyleTransferRequestPreparer(
           responseSchema: SPAN_REPAIR_RESPONSE_SCHEMA,
           thinking: prepThinking,
           timeoutMs: options.extractionTimeoutMs ?? 45_000,
-          maxAttemptsPerModel: 1,
+          maxAttemptsPerModel: 2,
+        // Retry one transient provider outage before failing the source-bound preparation step.
           signal,
         });
         if (signal?.aborted) throw new Error("Request preparation was cancelled.");
