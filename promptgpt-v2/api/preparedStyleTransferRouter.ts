@@ -35,7 +35,13 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
       const calls = request.signal ? callsBySignal.get(request.signal) : undefined;
       const reportProgress = request.signal ? progressBySignal.get(request.signal) : undefined;
       const lowerPrompt = request.prompt.toLocaleLowerCase("ru-RU");
-      const label = lowerPrompt.includes("аудит полноты") ? "completeness-audit"
+      const chunkMatch = /STAGED EXTRACTION CHUNK (\d+)\/(\d+)/u.exec(request.prompt);
+      const completenessBatchMatch = /STAGED COMPLETENESS AUDIT BATCH (\d+)\/(\d+)/u.exec(request.prompt);
+      const auditBatchMatch = /STAGED INTERPRETATION AUDIT BATCH (\d+)\/(\d+)/u.exec(request.prompt);
+      const label = chunkMatch ? `semantic-extraction-chunk-${chunkMatch[1]}-of-${chunkMatch[2]}`
+        : completenessBatchMatch ? `completeness-audit-batch-${completenessBatchMatch[1]}-of-${completenessBatchMatch[2]}`
+        : auditBatchMatch ? `interpretation-audit-batch-${auditBatchMatch[1]}-of-${auditBatchMatch[2]}`
+        : lowerPrompt.includes("аудит полноты") ? "completeness-audit"
         : lowerPrompt.includes("аудит интерпретации") ? "interpretation-audit"
         : lowerPrompt.includes("структурный аудит") ? "structure-audit"
         : lowerPrompt.includes("adjudication") || lowerPrompt.includes("разбор замечаний") ? "structure-adjudication"
@@ -98,7 +104,11 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
   const basePrepareRequest = createStyleTransferRequestPreparer(
     instrumentedRouter,
     options.routes,
-    options.preparation,
+    {
+      stagedExtraction: true,
+      extractionChunkCharacters: 3_500,
+      ...options.preparation,
+    },
   );
   const prepareRequest = async (input: StyleTransferPreparationInput) => {
     const startedAt = Date.now();

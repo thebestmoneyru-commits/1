@@ -361,7 +361,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
   });
 
   const router = createPreparedStyleTransferApiRouter({
-    buildId: "feature/2026-11-26@2026-11-30-relation-restoration-fix",
+    buildId: "feature/promptgpt-staged-execution-2026-11-30-v2@2026-11-30-staged-completeness-v3",
     service: v2Runtime.service,
     modelRouter: v2Runtime.router,
     routes: catalog.routes,

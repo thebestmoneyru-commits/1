@@ -51,6 +51,105 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   names.push("build source-bound inventory and donor baseline");
 
   {
+    const stagedSource = "Первое утверждение сохраняется.\n\nВторое утверждение сохраняется.";
+    const firstSentence = "Первое утверждение сохраняется.";
+    const secondSentence = "Второе утверждение сохраняется.";
+    const stagedPrompts: string[] = [];
+    const stagedOutputs = [
+      [{
+        id: "p1", summary: firstSentence,
+        sourceSpan: { start: 0, end: firstSentence.length, text: firstSentence },
+        subject: "Первое утверждение", predicate: "сохраняется", polarity: "positive",
+        qualifications: [], relations: [], mandatory: true,
+      }],
+      [{
+        id: "p1", summary: secondSentence,
+        sourceSpan: { start: 0, end: secondSentence.length, text: secondSentence },
+        subject: "Второе утверждение", predicate: "сохраняется", polarity: "positive",
+        qualifications: [], relations: [], mandatory: true,
+      }],
+      { missingPropositions: [], missingRelations: [] },
+      interpretationAudit(["p1", "p2"]),
+      structureAudit(["p1", "p2"]),
+    ];
+    const stagedPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture(stagedOutputs, stagedPrompts),
+      routes,
+      {
+        stagedExtraction: true,
+        extractionChunkCharacters: 40,
+        analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
+      },
+    )({ requestId: "staged-extraction-test", sourceText: stagedSource, donorText: donor });
+    const stagedProps = stagedPrepared.inventory.propositions;
+    assert(stagedPrompts.length === 5, "staged extraction must use two extraction calls followed by completeness, interpretation and global structure audits");
+    assert(stagedPrompts[0]?.includes("STAGED EXTRACTION CHUNK 1/2"), "first extraction prompt must identify its chunk");
+    assert(stagedPrompts[1]?.includes("STAGED EXTRACTION CHUNK 2/2"), "second extraction prompt must identify its chunk");
+    assert(stagedProps.length === 2, "all chunk propositions must be merged");
+    assert(stagedProps[0]?.id === "p1" && stagedProps[1]?.id === "p2", "chunk-local IDs must be remapped to globally unique IDs");
+    assert(stagedProps[1]?.sourceSpan.start === stagedSource.indexOf(secondSentence), "later chunk offsets must be restored to original source coordinates");
+    assert(stagedProps[1]?.sourceSpan.text === secondSentence, "later chunk sourceSpan must remain an exact source substring");
+    const globalStructurePrompt = stagedPrompts.find((item) => item.includes("RELATION KEYS:")) ?? "";
+    assert(Boolean(globalStructurePrompt) && globalStructurePrompt.includes("SOURCE TEXT:") && globalStructurePrompt.includes(JSON.stringify(stagedSource)), "the structural audit must still receive the complete original source after staged extraction");
+    assert(globalStructurePrompt.includes('"id":"p1"') && globalStructurePrompt.includes('"id":"p2"'), "the structural audit must receive the merged global proposition inventory, not a local chunk");
+    assert(globalStructurePrompt.includes("relation-omission") && globalStructurePrompt.includes("RELATION KEYS:"), "the global structural audit must retain cross-proposition omission and relation-key checks");
+    assert(!globalStructurePrompt.includes("STAGED STRUCTURE AUDIT BATCH"), "structural auditing must not be presented as safely batched without a cross-batch reconciliation design");
+    names.push("extract long source sequentially, remap IDs, restore UTF-16 offsets, and retain global audits");
+  }
+
+  {
+    const auditPrompts: string[] = [];
+    const auditPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        validExtraction,
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1"]),
+        interpretationAudit(["p2"]),
+        structureAudit(["p1", "p2"]),
+      ], auditPrompts),
+      routes,
+      {
+        stagedExtraction: false,
+        interpretationAuditBatchSize: 1,
+        analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
+      },
+    )({ requestId: "interpretation-batch-test", sourceText: source, donorText: donor });
+    assert(auditPrepared.inventory.propositions.length === 2, "batched interpretation audit must preserve the complete proposition inventory");
+    assert(auditPrompts[2]?.includes("STAGED INTERPRETATION AUDIT BATCH 1/2"), "first interpretation audit call must identify its batch");
+    assert(auditPrompts[3]?.includes("STAGED INTERPRETATION AUDIT BATCH 2/2"), "second interpretation audit call must identify its batch");
+    assert(auditPrompts[2]?.includes("Святитель пришёл в город."), "first audit batch must receive its containing source sentence");
+    assert(auditPrompts[3]?.includes("Он помог людям."), "second audit batch must receive its containing source sentence");
+    names.push("audit interpretation in sequential proposition batches with local source evidence");
+  }
+
+
+  {
+    const completenessPrompts: string[] = [];
+    const completenessPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        validExtraction,
+        { missingPropositions: [], missingRelations: [] },
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1"]),
+        interpretationAudit(["p2"]),
+        structureAudit(["p1", "p2"]),
+      ], completenessPrompts),
+      routes,
+      {
+        completenessAuditChunkCharacters: 30,
+        interpretationAuditBatchSize: 1,
+        analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
+      },
+    )({ requestId: "completeness-batch-test", sourceText: source, donorText: donor });
+    assert(completenessPrepared.inventory.propositions.length === 2, "batched completeness audit must retain the complete proposition inventory");
+    assert(completenessPrompts[1]?.includes("STAGED COMPLETENESS AUDIT BATCH 1/2"), "first completeness audit call must identify its batch");
+    assert(completenessPrompts[2]?.includes("STAGED COMPLETENESS AUDIT BATCH 2/2"), "second completeness audit call must identify its batch");
+    assert(completenessPrompts[1]?.includes("CORE SOURCE TEXT"), "completeness batch must distinguish its core source range from context");
+    assert(completenessPrompts[2]?.includes("Святитель пришёл в город."), "second completeness batch must receive preceding sentence context");
+    names.push("audit completeness sequentially by source chunks with neighboring sentence context");
+  }
+
+  {
     const modifierSource = "Любая модель смысла, базирующаяся исключительно на материи, обнаруживает свою предельную несостоятельность, неизбежно сталкиваясь с неутолимой жаждой вечности.";
     const modifierStart = modifierSource.indexOf("Любая");
     const modifierExtraction = [{
