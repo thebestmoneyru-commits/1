@@ -129,6 +129,7 @@ export interface ExtendedDiagnosticsLog {
     status: 'completed' | 'skipped' | 'warning' | 'failed';
     durationMs: number;
     detail: string;
+    timestamp?: string;
   }>;
   warnings: string[];
   error?: string;
