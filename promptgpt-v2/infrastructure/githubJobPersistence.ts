@@ -169,7 +169,7 @@ export function createGitHubJobPersistence(config: {
         if (latest) void writeSnapshot(latest).catch((error) => {
           console.error("[PROMPTGPT GitHub job storage] Snapshot write failed:", error);
         });
-      }, 5000);
+      }, 15000);
       timers.set(record.jobId, timer);
     },
     async flush(record) {
