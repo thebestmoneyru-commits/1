@@ -2047,9 +2047,9 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         repairs: [
           { propositionId: "p1", object: "строгими физико-химическими законами", hasObject: true },
           { propositionId: "p2", object: "совести", hasObject: true },
-          { propositionId: "p3", predicate: "не остается", object: "этическому идеалу", hasObject: true },
         ],
       },
+      { repairs: [{ propositionId: "p3", predicate: "не остается", object: "этическому идеалу", hasObject: true }] },
       interpretationAudit(["p1", "p2", "p3"]),
       structureAudit(["p1", "p2", "p3"]),
     ),
@@ -2179,9 +2179,9 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         repairs: [
           { propositionId: "p1", predicate: "делая более разнообразным и приятным", object: "его", hasObject: true },
           { propositionId: "p2", object: "глубокое внутреннее отторжение", hasObject: true, qualifications: [{ kind: "time", value: "зачастую" }, { kind: "place", value: "у субъекта" }] },
-          { propositionId: "p3", predicate: "обнаруживает", object: "свою предельную несостоятельность", hasObject: true },
         ],
       },
+      { repairs: [{ propositionId: "p3", predicate: "обнаруживает", object: "свою предельную несостоятельность", hasObject: true }] },
       interpretationAudit(["p1", "p2", "p3"]),
       structureAudit(["p1", "p2", "p3"]),
     ),
