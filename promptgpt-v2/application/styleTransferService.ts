@@ -191,6 +191,7 @@ export class StyleTransferService {
         message,
         candidateId,
       });
+      request.onTrace?.(trace.map((event) => ({ ...event })));
     };
 
     const sourceFingerprint = fingerprintSource(request.sourceText);
