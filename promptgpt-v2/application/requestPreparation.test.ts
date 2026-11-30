@@ -386,6 +386,53 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     names.push("split large semantic field repairs into local source-grounded batches");
   }
 
+  {
+    const noProgressSource = "Святитель пришёл в город.";
+    const noProgressExtraction = [{
+      id: "p1",
+      summary: "Святитель пришёл в город",
+      sourceSpan: { start: 0, end: noProgressSource.length, text: noProgressSource },
+      subject: "Святитель",
+      predicate: "в город",
+      polarity: "positive",
+      qualifications: [],
+      relations: [],
+      mandatory: true,
+    }];
+    const verbStart = noProgressSource.indexOf("пришёл");
+    const noProgressIssue = {
+      propositionId: "p1",
+      field: "predicate",
+      evidenceSpan: { start: verbStart, end: verbStart + "пришёл".length, text: "пришёл" },
+      explanation: "Предикат не выделяет глагольное ядро исходного предложения.",
+    };
+    const noProgressPrompts: string[] = [];
+    let noProgressError = "";
+    try {
+      await createStyleTransferRequestPreparer(
+        fakeRouterWithPromptCapture([
+          noProgressExtraction,
+          { missingPropositions: [], missingRelations: [] },
+          interpretationAudit(["p1"], [noProgressIssue]),
+          { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Predicate remains incorrect." }] },
+          { repairs: [{ propositionId: "p1", predicate: "Святитель пришёл" }] },
+          interpretationAudit(["p1"], [noProgressIssue]),
+          { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "The same predicate issue remains." }] },
+        ], noProgressPrompts),
+        routes,
+        { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+      )({ requestId: "stop-repeated-no-progress-repair", sourceText: noProgressSource, donorText: donor });
+    } catch (error) {
+      noProgressError = String(error);
+    }
+    const fieldRepairCallCount = noProgressPrompts.filter((prompt) => prompt.includes("TARGET PROPOSITION IDS:")).length;
+    assert(
+      noProgressError.includes("Semantic interpretation repair made no progress") && fieldRepairCallCount === 1,
+      "an unchanged source-grounded issue after a repair must stop before issuing the same repair prompt again",
+    );
+    names.push("stop repeated semantic repair cycles when the same finding and proposition state persist");
+  }
+
   const repairableInterpretationIssue = {
     propositionId: "p1",
     field: "object",
