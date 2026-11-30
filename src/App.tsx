@@ -2200,7 +2200,14 @@ export default function App() {
       } catch (err) {
         consecutivePollErrors += 1;
         if (consecutivePollErrors >= 5) {
-          throw new Error('Потеряна связь с сервером при проверке фонового задания. Само задание могло продолжить работу.');
+          const failure = new Error('Потеряна связь с сервером при проверке фонового задания. Последний снимок диагностики сохранён.') as Error & {
+            buildId?: string; serverPayload?: any; errorCode?: string; stage?: string;
+          };
+          failure.buildId = lastJobData?.buildId;
+          failure.serverPayload = lastJobData;
+          failure.errorCode = 'POLL_CONNECTION_LOST';
+          failure.stage = lastJobData?.stage;
+          throw failure;
         }
         continue;
       }
@@ -2211,7 +2218,14 @@ export default function App() {
       } catch {
         consecutivePollErrors += 1;
         if (consecutivePollErrors >= 5) {
-          throw new Error('Потеряна связь с сервером при чтении статуса фонового задания. Само задание могло продолжить работу.');
+          const failure = new Error('Потеряна связь с сервером при чтении статуса фонового задания. Последний снимок диагностики сохранён.') as Error & {
+            buildId?: string; serverPayload?: any; errorCode?: string; stage?: string;
+          };
+          failure.buildId = lastJobData?.buildId;
+          failure.serverPayload = lastJobData;
+          failure.errorCode = 'POLL_RESPONSE_LOST';
+          failure.stage = lastJobData?.stage;
+          throw failure;
         }
         continue;
       }
