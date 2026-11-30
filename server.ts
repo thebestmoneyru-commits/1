@@ -102,6 +102,7 @@ import {
   createPreparedStyleTransferApiRouter,
   type StyleTransferJobRecord,
 } from './promptgpt-v2/index.ts';
+import { createGitHubJobPersistence } from './promptgpt-v2/infrastructure/githubJobPersistence.ts';
 
 dotenv.config();
 
@@ -304,6 +305,29 @@ function buildV2CatalogForModel(preferredModelId: string) {
 
 const v2RouterByModel = new Map<string, express.Router>();
 const v2JobStore = new Map<string, StyleTransferJobRecord>();
+const githubJobToken = process.env.PROMPTGPT_GITHUB_TOKEN?.trim() || "";
+const githubJobRepository = process.env.PROMPTGPT_GITHUB_REPOSITORY?.trim() || "thebestmoneyru-commits/promptgpt-private-data";
+let githubJobStorageStartupError: unknown;
+const githubJobPersistence = githubJobToken
+  ? createGitHubJobPersistence({
+      token: githubJobToken,
+      repository: githubJobRepository,
+      branch: process.env.PROMPTGPT_GITHUB_BRANCH?.trim() || "main",
+    })
+  : undefined;
+
+if (githubJobPersistence) {
+  try {
+    const restoredJobs = await githubJobPersistence.loadRecent();
+    for (const job of restoredJobs) v2JobStore.set(job.jobId, job);
+    console.info("[PROMPTGPT v2] Restored " + restoredJobs.length + " recent job(s) from private GitHub storage.");
+  } catch (error) {
+    githubJobStorageStartupError = error;
+    console.error("[PROMPTGPT v2] GitHub job storage could not be loaded; new async jobs will fail closed until storage is reachable.", error);
+  }
+} else {
+  console.warn("[PROMPTGPT v2] PROMPTGPT_GITHUB_TOKEN is not configured; async job storage is process-local and will not survive a server restart.");
+}
 
 function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
   const cached = v2RouterByModel.get(preferredModelId);
@@ -368,6 +392,15 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
     authenticate: authenticateV2,
     rateLimit: rateLimitV2,
     jobStore: v2JobStore,
+    ...(githubJobPersistence ? {
+      persistJob: (record: StyleTransferJobRecord) => {
+        if (githubJobStorageStartupError) {
+          throw new Error("GitHub job storage startup restore failed; refusing to start jobs until the repository can be read.", { cause: githubJobStorageStartupError });
+        }
+        return githubJobPersistence.save(record);
+      },
+      onJobUpdate: (record: StyleTransferJobRecord) => githubJobPersistence.schedule(record),
+    } : {}),
     preparation: {
       analyzer: V2_ANALYZER_OPTIONS,
       // Limited donors may still produce an exploratory draft, but CandidateEvaluator

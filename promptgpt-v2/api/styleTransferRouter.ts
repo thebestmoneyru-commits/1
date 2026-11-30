@@ -94,6 +94,10 @@ export interface StyleTransferApiOptions {
   rateLimit: RequestHandler;
   /** Optional shared job store when multiple model-specific routers serve the same base path. */
   jobStore?: Map<string, StyleTransferJobRecord>;
+  /** Persist the initial job before acknowledging it; final snapshots are awaited. */
+  persistJob?: (record: StyleTransferJobRecord) => Promise<void>;
+  /** Schedule a debounced durable snapshot after in-place diagnostic updates. */
+  onJobUpdate?: (record: StyleTransferJobRecord) => void;
   /** @deprecated Legacy fields are ignored; text fields are no longer capped by the application. */
   maxSourceCharacters?: number;
   /** @deprecated Legacy fields are ignored; text fields are no longer capped by the application. */
@@ -303,6 +307,15 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
         },
       };
       jobs.set(jobId, record);
+      try {
+        await options.persistJob?.(record);
+      } catch (error) {
+        jobs.delete(jobId);
+        options.onError?.(error);
+        return res.status(503).json({
+          error: { code: "JOB_STORAGE_UNAVAILABLE", message: "Не удалось надёжно сохранить задачу в приватном хранилище GitHub. Задача не была запущена; проверьте секрет PROMPTGPT_GITHUB_TOKEN и доступ к репозиторию." },
+        });
+      }
 
       const jobController = new AbortController();
       const jobTimer = setTimeout(() => {
@@ -336,6 +349,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
                 summary: progress.event.detail,
               });
               record.updatedAt = Date.now();
+              options.onJobUpdate?.(record);
             },
           });
           if (jobController.signal.aborted) {
@@ -357,6 +371,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
               ? { preparationDurationMs: record.diagnostics.preparationDurationMs }
               : {}),
           };
+          options.onJobUpdate?.(record);
           const generationOverrides =
             parsed.body.styleIntensity !== undefined || parsed.body.customInstructions !== undefined
               ? {
@@ -396,6 +411,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
                 });
               }
               record.updatedAt = Date.now();
+              options.onJobUpdate?.(record);
             },
           });
           const finishedAt = Date.now();
@@ -431,6 +447,31 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             summary: `Итог: ${result.status}; кандидатов: ${(Array.isArray(result.candidates) ? result.candidates.length : 0)}; вызовов модели: ${(Array.isArray(result.modelCalls) ? result.modelCalls.length : 0)}.`,
           });
           record.updatedAt = finishedAt;
+          try {
+            await options.persistJob?.(record);
+          } catch (persistError) {
+            options.onError?.(persistError);
+            record.status = "failed";
+            record.stage = "failed";
+            record.httpStatus = 503;
+            record.completedAt = Date.now();
+            record.error = {
+              code: "JOB_STORAGE_UNAVAILABLE",
+              message: "Результат сформирован, но не удалось сохранить его в приватном хранилище GitHub. Проверьте доступ к репозиторию и повторите запуск.",
+            };
+            record.diagnostics?.events.push({
+              stage: "job-storage",
+              status: "failed",
+              at: record.completedAt,
+              detail: "Финальный результат не был подтверждён приватным хранилищем GitHub.",
+            });
+            record.updatedAt = record.completedAt;
+            try {
+              await options.persistJob?.(record);
+            } catch (retryError) {
+              options.onError?.(retryError);
+            }
+          }
         } catch (error) {
           options.onError?.(error);
           const classified = classifyRouterFailure(error);
@@ -465,6 +506,11 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             summary: `${classified.code}: ${classified.message}`,
           });
           record.updatedAt = finishedAt;
+          try {
+            await options.persistJob?.(record);
+          } catch (persistError) {
+            options.onError?.(persistError);
+          }
         } finally {
           clearTimeout(jobTimer);
         }

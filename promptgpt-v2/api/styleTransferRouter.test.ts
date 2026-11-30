@@ -11,6 +11,8 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
   const names: string[] = [];
   let prepareCalls = 0;
   let executeCalls = 0;
+  const persistedJobSnapshots: Array<{ jobId: string; status: string }> = [];
+  const scheduledJobUpdates: Array<{ jobId: string; stage: string }> = [];
   let prepareMode: "ok" | "rate-limit" | "unavailable" | "preparation-error" = "ok";
   const authenticate: RequestHandler = (req, res, next) => {
     if (req.header("x-test-auth") !== "allowed") return res.status(401).json({ error: "unauthorized" });
@@ -75,6 +77,12 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
     maxSourceCharacters: 100,
     maxDonorCharacters: 100,
     buildId: "test-build-marker",
+    persistJob: async (record) => {
+      persistedJobSnapshots.push({ jobId: record.jobId, status: record.status });
+    },
+    onJobUpdate: (record) => {
+      scheduledJobUpdates.push({ jobId: record.jobId, stage: record.stage });
+    },
   });
   const app = express();
   app.use("/api/v2/style-transfer", router);
@@ -209,6 +217,13 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
       "successful async job status must preserve preparation-stage diagnostics");
     assert(jobFinal?.diagnostics?.trace?.some((event) => event.stage === "validating-input"),
       "successful async job status must preserve live execution trace");
+    assert(persistedJobSnapshots.some((snapshot) => snapshot.jobId === jobStartBody.jobId && snapshot.status === "running"),
+      "async job must be durably persisted before POST /jobs acknowledges it");
+    assert(persistedJobSnapshots.some((snapshot) => snapshot.jobId === jobStartBody.jobId && snapshot.status === "completed"),
+      "completed async job result and diagnostics must be durably persisted");
+    assert(scheduledJobUpdates.some((update) => update.jobId === jobStartBody.jobId && update.stage === "executing"),
+      "preparation-to-execution transition must schedule a durable diagnostic snapshot");
+    names.push("persist async job before acknowledgement and flush final result");
 
     prepareMode = "preparation-error";
     const failedJobStart = await fetch(`${base}/jobs`, {
