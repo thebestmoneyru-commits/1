@@ -829,13 +829,12 @@ async function runBatchedCompletenessAudit(args: {
 
     const localToGlobal = new Map<string, string>();
     for (const proposition of validation.propositions) {
-      if (localToGlobal.has(proposition.id) || globallyAssignedIds.has(proposition.id)) {
-        // Model-local IDs may collide with prior batches; they are remapped below.
+      let globalId = proposition.id;
+      if (globallyAssignedIds.has(globalId)) {
+        do {
+          globalId = "completeness-missing-" + nextMissingId++;
+        } while (globallyAssignedIds.has(globalId));
       }
-      let globalId = "";
-      do {
-        globalId = "completeness-missing-" + nextMissingId++;
-      } while (globallyAssignedIds.has(globalId));
       localToGlobal.set(proposition.id, globalId);
       globallyAssignedIds.add(globalId);
     }
