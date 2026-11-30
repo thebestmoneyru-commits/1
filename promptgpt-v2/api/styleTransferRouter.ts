@@ -52,7 +52,7 @@ export type StyleTransferRequestPreparer = (
 export interface StyleTransferApiOptions {
   service: StyleTransferService;
   prepareRequest: StyleTransferRequestPreparer;
-  /** Server build marker copied into every successful diagnostic report. */
+  /** Server build marker returned by running, completed and failed background-job status responses. */
   buildId?: string;
   /** Authentication/authorization is mandatory and supplied by the host app. */
   authenticate: RequestHandler;
@@ -256,6 +256,16 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
         stage: "preparing",
         startedAt: Date.now(),
         updatedAt: Date.now(),
+        diagnostics: {
+          events: [{
+            stage: "request-preparation",
+            status: "running",
+            at: Date.now(),
+            detail: "Начата подготовка смысловой карты, независимых аудитов и профиля донора.",
+          }],
+          modelCalls: [],
+          trace: [],
+        },
       };
       jobs.set(jobId, record);
 
