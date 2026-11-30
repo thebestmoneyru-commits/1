@@ -22,6 +22,8 @@ export function buildSemanticRestorationPrompt(input: {
   relationAssessments: readonly LogicalRelationAssessment[];
   semanticReport: SemanticReport;
   donorBaseline?: DonorStyleBaseline;
+  /** Deterministic relation-validation findings that can contradict a model "preserved" label. */
+  structureIssues?: readonly string[];
 }): string {
   const failedPropositions = input.propositionAssessments.filter((item) => item.status !== "preserved").map((item) => {
     const proposition = input.inventory.propositions.find((p) => p.id === item.propositionId);
@@ -31,7 +33,26 @@ export function buildSemanticRestorationPrompt(input: {
         qualifications: proposition.qualifications.map((item) => ({ kind: item.kind, valueTokens: semanticTokens(item.value) })),
         relations: proposition.relations.map(({ kind, from, to }) => ({ kind, from, to })), mandatory: proposition.mandatory } : undefined };
   });
-  const failedRelations = input.relationAssessments.filter((item) => item.status !== "preserved").map((item) => ({ relationKey: item.relationKey, status: item.status, outputEvidence: item.outputEvidence, verifierFinding: item.rationale }));
+  const failedRelations = input.relationAssessments.flatMap((item) => {
+    const independentValidationFindings = (input.structureIssues ?? []).filter((issue) =>
+      issue.includes(`Связь ${item.relationKey}:`) ||
+      issue.includes(`связь ${item.relationKey} `) ||
+      issue.includes(`связи ${item.relationKey} `) ||
+      issue.endsWith(`связь ${item.relationKey}.`) ||
+      issue.endsWith(`связи ${item.relationKey}.`),
+    );
+    if (item.status === "preserved" && independentValidationFindings.length === 0) return [];
+    return [{
+      relationKey: item.relationKey,
+      // Do not silently trust a model's "preserved" label when the exact-text
+      // validator found a concrete failure; mark it uncertain for targeted repair.
+      status: item.status === "preserved" ? "uncertain" : item.status,
+      modelStatus: item.status,
+      outputEvidence: item.outputEvidence,
+      verifierFinding: [item.rationale, ...independentValidationFindings].filter(Boolean).join(" "),
+      independentValidationFindings,
+    }];
+  });
   const missingAnchors = input.semanticReport.anchorChecks
     .filter((item) => item.status === "missing")
     .map((item) => {
