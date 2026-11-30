@@ -578,11 +578,11 @@ function splitSourceTextForStagedExtraction(sourceText: string, maxCharacters: n
 
     const window = sourceText.slice(cursor, hardEnd);
     let boundary = 0;
-    for (const match of window.matchAll(/\\r?\\n[ \\t]*\\r?\\n/gu)) {
+    for (const match of window.matchAll(/\r?\n[ \t]*\r?\n/gu)) {
       boundary = cursor + (match.index ?? 0) + match[0].length;
     }
     if (!boundary) {
-      for (const match of window.matchAll(/[.!?…][)"'»”’]*[ \\t]+/gu)) {
+      for (const match of window.matchAll(/[.!?…][)"'»”’]*[ \t]+/gu)) {
         boundary = cursor + (match.index ?? 0) + match[0].length;
       }
     }
@@ -647,7 +647,7 @@ async function extractPropositionsInStages(args: {
       "Извлекай пропозиции только из данного фрагмента. Не создавай relations к пропозициям за пределами фрагмента; межфрагментные связи будут проверены отдельным глобальным аудитом после объединения.",
       "ID в ответе могут начинаться заново внутри этого фрагмента; приложение назначит глобальные уникальные ID после проверки.",
       chunkPrompt,
-    ].join("\\n");
+    ].join("\n");
     const response = await args.router.generate({
       task: "semantic-extraction",
       preferredModel: args.routes.semanticExtraction.preferredModel,
