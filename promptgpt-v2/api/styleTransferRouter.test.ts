@@ -29,8 +29,10 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
       unfilteredMode?: boolean;
       generation?: { styleIntensity?: number; customInstructions?: string };
       signal?: AbortSignal;
+      onTrace?: (trace: Array<{ stage: string; at: number; message: string }>) => void;
     }) {
       executeCalls++;
+      request.onTrace?.([{ stage: "validating-input", at: Date.now(), message: "Проверка входных данных завершена." }]);
       lastExecuteUnfiltered = request.unfilteredMode;
       lastExecuteGeneration = request.generation;
       return {
@@ -55,8 +57,16 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
         throw new ModelRouterError("503 UNAVAILABLE", "unavailable", "gemini-4-hydrogen");
       }
       if (prepareMode === "preparation-error") {
+        input.onProgress?.({
+          event: { stage: "semantic-extraction", status: "failed", at: Date.now(), durationMs: 1250, detail: "Semantic extraction failed source-bound validation." },
+          modelCalls: [],
+        });
         throw new Error("Semantic extraction failed source-bound validation.");
       }
+      input.onProgress?.({
+        event: { stage: "request-preparation", status: "completed", at: Date.now(), durationMs: 125, detail: "Подготовка завершена." },
+        modelCalls: [],
+      });
       return {
         inventory: {} as never,
         donorBaseline: {} as never,
@@ -175,14 +185,14 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
     assert(jobStart.status === 202 && typeof jobStartBody.jobId === "string" && jobStartBody.status === "running",
       "POST /jobs must return 202 Accepted immediately with jobId");
 
-    let jobFinal: { status?: string; buildId?: string; result?: { selectedText?: string } } | undefined;
+    let jobFinal: { status?: string; buildId?: string; result?: { selectedText?: string }; diagnostics?: { events?: Array<{ stage?: string }>; trace?: Array<{ stage?: string }> } } | undefined;
     for (let poll = 0; poll < 20; poll++) {
       await new Promise((resolve) => setTimeout(resolve, 15));
       const pollRes = await fetch(`${base}/jobs/${encodeURIComponent(jobStartBody.jobId!)}`, {
         headers: { "x-test-auth": "allowed" },
       });
       assert(pollRes.status === 200, "GET /jobs/:jobId must return 200 for known job");
-      const pollData = await pollRes.json() as { status?: string; buildId?: string; result?: { selectedText?: string } };
+      const pollData = await pollRes.json() as { status?: string; buildId?: string; result?: { selectedText?: string }; diagnostics?: { events?: Array<{ stage?: string }>; trace?: Array<{ stage?: string }> } };
       if (pollData.status === "completed") {
         jobFinal = pollData;
         break;
@@ -190,6 +200,10 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
     }
     assert(jobFinal?.result?.selectedText === "Асинхронный текст", "async polling must resolve with full StyleTransferResponse");
     assert(jobFinal?.buildId === "test-build-marker", "successful async job status must expose the server build marker");
+    assert(jobFinal?.diagnostics?.events?.some((event) => event.stage === "request-preparation"),
+      "successful async job status must preserve preparation-stage diagnostics");
+    assert(jobFinal?.diagnostics?.trace?.some((event) => event.stage === "validating-input"),
+      "successful async job status must preserve live execution trace");
 
     prepareMode = "preparation-error";
     const failedJobStart = await fetch(`${base}/jobs`, {
@@ -200,18 +214,20 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
     const failedJobStartBody = await failedJobStart.json() as { jobId?: string };
     assert(failedJobStart.status === 202 && typeof failedJobStartBody.jobId === "string",
       "failed async job must still be accepted before background processing");
-    let failedJob: { status?: string; buildId?: string; error?: { code?: string } } | undefined;
+    let failedJob: { status?: string; buildId?: string; error?: { code?: string }; diagnostics?: { events?: Array<{ stage?: string; status?: string }> } } | undefined;
     for (let poll = 0; poll < 20; poll++) {
       await new Promise((resolve) => setTimeout(resolve, 15));
       const pollRes = await fetch(`${base}/jobs/${encodeURIComponent(failedJobStartBody.jobId!)}`, {
         headers: { "x-test-auth": "allowed" },
       });
-      failedJob = await pollRes.json() as { status?: string; buildId?: string; error?: { code?: string } };
+      failedJob = await pollRes.json() as { status?: string; buildId?: string; error?: { code?: string }; diagnostics?: { events?: Array<{ stage?: string; status?: string }> } };
       if (failedJob.status === "failed") break;
     }
     assert(failedJob?.status === "failed", "background preparation failure must be exposed as failed job");
     assert(failedJob?.buildId === "test-build-marker", "failed async job status must expose the exact server build marker");
     assert(failedJob?.error?.code === "PREPARATION_FAILED", "failed async job must preserve the structured server error code");
+    assert(failedJob?.diagnostics?.events?.some((event) => event.stage === "semantic-extraction" && event.status === "failed"),
+      "failed async job must retain the last failed preparation stage");
     names.push("expose server build marker and structured error for failed async jobs");
     prepareMode = "ok";
 
