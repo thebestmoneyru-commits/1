@@ -162,6 +162,31 @@ export async function runModelRouterSelfTests(): Promise<{ passed: number; names
   );
   names.push("short rate-limit recovery when fallback is daily-exhausted");
 
+  let unavailablePrimaryCalls = 0;
+  let unavailableFallbackCalls = 0;
+  const noDuplicateFallbackRouter = new ModelRouter({
+    models,
+    maxAttemptsPerModel: 1,
+    cooldownMs: { unavailable: 100 },
+    adapter: { async invoke(request) {
+      if (request.modelId === "primary") {
+        unavailablePrimaryCalls++;
+        throw { status: 503, message: "service unavailable" };
+      }
+      unavailableFallbackCalls++;
+      await delay(150); // Let the primary cooldown expire while fallback is still in flight.
+      throw { status: 503, message: "service unavailable" };
+    } },
+  });
+  const unavailableError = await noDuplicateFallbackRouter.generate({
+    task: "candidate-generation", preferredModel: "primary", fallbackModels: ["fallback"], prompt: "both-unavailable",
+  }).then(() => undefined).catch((error) => error);
+  assert(unavailableError?.kind === "unavailable" &&
+    unavailablePrimaryCalls === 1 && unavailableFallbackCalls === 1 &&
+    unavailableError.attempts.length === 2,
+    "when both engines return 503, the router must not retry the already-failed fallback engine during primary recovery");
+  names.push("no duplicate fallback attempt after both engines are unavailable");
+
   let transientCalls = 0;
   const retryRouter = new ModelRouter({
     models,
