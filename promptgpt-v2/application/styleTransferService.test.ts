@@ -859,9 +859,18 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
   }
 
   {
-    const { sourceText, request } = fixture();
+    const { request } = fixture();
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, автор обстоятельно рассматривает важные обстоятельства и показывает их значение для общей мысли. Однако затем он обращается к дальнейшему рассуждению и поясняет вывод."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && donorStyleBaseline.baseline, "signal-diagnostics donor baseline must be created");
     const service = new StyleTransferService({
-      candidateGenerator: { async generate() { return sourceText; } },
+      candidateGenerator: { async generate() { return donorStyleText; } },
       critic: { async review() { throw new Error("critic must not run for accepted candidate"); } },
       repair: { async repair() { throw new Error("repair must not run for accepted candidate"); } },
       semanticVerifier: {
@@ -882,7 +891,10 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
         };
       },
     });
-    const result = await service.execute(request);
+    const result = await service.execute({
+      ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
+    });
     assert(result.status === "accepted", "execution with signal diagnostics should still accept valid output");
     assert(result.requestedModel === "gemini-4-hydrogen", "requestedModel must be surfaced on StyleTransferResponse");
     assert(result.usedModel === "gemini-3.1-flash-lite", "usedModel must be surfaced on StyleTransferResponse");
