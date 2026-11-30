@@ -50,7 +50,7 @@ export function runApplicationSelfTests(): { passed: number; names: string[] } {
     models: [model("gen", ["candidate-generation"]), model("backup", ["candidate-generation"]),
       model("critic", ["style-critique"]), model("repair", ["surgical-repair"]),
       model("semantic", ["semantic-verification"]), model("extractor", ["semantic-extraction"])],
-    routes: { ...routes, semanticAudit: { preferredModel: "extractor", fallbackModels: ["backup"] } },
+    routes: { ...routes, semanticAudit: { preferredModel: "extractor" } },
   });
   assert(sameModelAuditAccepted.routes.semanticAudit?.preferredModel === "extractor",
     "independent audit may use the selected extraction model when it is a separate invocation");
