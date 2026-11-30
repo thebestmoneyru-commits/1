@@ -811,34 +811,45 @@ async function runBatchedInterpretationAudit(args: {
         " returned invalid JSON: " + (error instanceof Error ? error.message : "unknown parse error"),
       );
     }
-    const normalized = normalizeModelInterpretationAudit(batchSourceText, localPropositions, parsed);
-    const validation = validatePropositionInterpretationAudit(
-      batchSourceText,
-      localPropositions,
-      normalized,
-      { allowOutOfSpanSubjectPredicateEvidence: true },
-    );
-    if (!validation.valid || !validation.audit) {
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const auditRecord = parsed as Record<string, unknown>;
+      if (Array.isArray(auditRecord.checkedPropositionIds)) {
+        checkedPropositionIds.push(...auditRecord.checkedPropositionIds as string[]);
+      }
+      if (!Array.isArray(auditRecord.issues)) {
+        throw new Error(
+          "Semantic interpretation audit batch " + (batchIndex + 1) + "/" + batches.length +
+          " returned an invalid issues array.",
+        );
+      }
+      for (const rawIssue of auditRecord.issues) {
+        if (!rawIssue || typeof rawIssue !== "object" || Array.isArray(rawIssue)) {
+          issues.push(rawIssue);
+          continue;
+        }
+        const issue = rawIssue as Record<string, unknown>;
+        const span = issue.evidenceSpan;
+        if (span && typeof span === "object" && !Array.isArray(span)) {
+          const evidenceSpan = span as Record<string, unknown>;
+          if (Number.isInteger(evidenceSpan.start) && Number.isInteger(evidenceSpan.end)) {
+            issues.push({
+              ...issue,
+              evidenceSpan: {
+                ...evidenceSpan,
+                start: (evidenceSpan.start as number) + baseOffset,
+                end: (evidenceSpan.end as number) + baseOffset,
+              },
+            });
+            continue;
+          }
+        }
+        issues.push(issue);
+      }
+    } else {
       throw new Error(
         "Semantic interpretation audit batch " + (batchIndex + 1) + "/" + batches.length +
-        " failed validation: " + validation.errors.join(" "),
+        " returned an invalid report object.",
       );
-    }
-
-    checkedPropositionIds.push(...validation.audit.checkedPropositionIds);
-    for (const issue of validation.audit.issues) {
-      issues.push({
-        ...issue,
-        evidenceSpan: {
-          ...issue.evidenceSpan,
-          start: issue.evidenceSpan.start + baseOffset,
-          end: issue.evidenceSpan.end + baseOffset,
-          text: args.sourceText.slice(
-            issue.evidenceSpan.start + baseOffset,
-            issue.evidenceSpan.end + baseOffset,
-          ),
-        },
-      });
     }
   }
 
