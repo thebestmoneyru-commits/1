@@ -4,7 +4,7 @@ import type { RequestPreparationOptions } from "../application/requestPreparatio
 import { createStyleTransferRequestPreparer } from "../application/requestPreparation";
 import { ModelRouterError, type ModelRouter, type ModelRouterRequest } from "../infrastructure/modelRouter";
 import type { StyleTransferService } from "../application/styleTransferService";
-import { createStyleTransferApiRouter, type StyleTransferJobRecord } from "./styleTransferRouter";
+import { createStyleTransferApiRouter, type StyleTransferJobRecord, type StyleTransferPreparationInput } from "./styleTransferRouter";
 
 export interface PreparedStyleTransferApiOptions {
   service: StyleTransferService;
@@ -98,7 +98,7 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
     options.routes,
     options.preparation,
   );
-  const prepareRequest = async (input: Parameters<typeof basePrepareRequest>[0]) => {
+  const prepareRequest = async (input: StyleTransferPreparationInput) => {
     const startedAt = Date.now();
     const calls: ModelCallDiagnostic[] = [];
     if (input.signal) {
