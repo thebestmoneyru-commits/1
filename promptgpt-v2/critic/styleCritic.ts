@@ -74,6 +74,10 @@ const VIOLATION_TYPES = new Set<StyleViolationType>([
   "unsupported-style-claim",
 ]);
 const SEVERITIES = new Set<CriticSeverity>(["blocking", "warning", "info"]);
+const DONOR_IRREGULARITY_TYPES = new Set<StyleViolationType>([
+  "syntax-mismatch", "rhythm-mismatch", "punctuation-mismatch", "connector-mismatch",
+  "paragraph-structure", "unnatural-construction",
+]);
 
 function normalizeOptions(input: Partial<StyleCriticOptions>): StyleCriticOptions {
   const bounded = (value: number | undefined, fallback: number, min: number, max: number) =>
@@ -398,6 +402,7 @@ export async function runStyleCritic(input: RunStyleCriticInput): Promise<StyleC
     const donorConfirmedIrregularity = issue.donorFeatureId === DONOR_CONFIRMED_IRREGULARITY_FEATURE_ID;
     const donorExcerpt = typeof issue.donorEvidenceExcerpt === "string" ? issue.donorEvidenceExcerpt : "";
     const donorExcerptIsGrounded = donorConfirmedIrregularity &&
+      DONOR_IRREGULARITY_TYPES.has(issue.type as StyleViolationType) &&
       typeof input.donorBaseline.donorText === "string" &&
       donorExcerpt.trim().length > 0 &&
       input.donorBaseline.donorText.includes(donorExcerpt);
