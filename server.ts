@@ -307,6 +307,7 @@ const v2RouterByModel = new Map<string, express.Router>();
 const v2JobStore = new Map<string, StyleTransferJobRecord>();
 const githubJobToken = process.env.PROMPTGPT_GITHUB_TOKEN?.trim() || "";
 const githubJobRepository = process.env.PROMPTGPT_GITHUB_REPOSITORY?.trim() || "thebestmoneyru-commits/promptgpt-private-data";
+let githubJobStorageStartupError: unknown;
 const githubJobPersistence = githubJobToken
   ? createGitHubJobPersistence({
       token: githubJobToken,
@@ -321,6 +322,7 @@ if (githubJobPersistence) {
     for (const job of restoredJobs) v2JobStore.set(job.jobId, job);
     console.info("[PROMPTGPT v2] Restored " + restoredJobs.length + " recent job(s) from private GitHub storage.");
   } catch (error) {
+    githubJobStorageStartupError = error;
     console.error("[PROMPTGPT v2] GitHub job storage could not be loaded; new async jobs will fail closed until storage is reachable.", error);
   }
 } else {
@@ -391,7 +393,12 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
     rateLimit: rateLimitV2,
     jobStore: v2JobStore,
     ...(githubJobPersistence ? {
-      persistJob: (record: StyleTransferJobRecord) => githubJobPersistence.save(record),
+      persistJob: (record: StyleTransferJobRecord) => {
+        if (githubJobStorageStartupError) {
+          throw new Error("GitHub job storage startup restore failed; refusing to start jobs until the repository can be read.", { cause: githubJobStorageStartupError });
+        }
+        return githubJobPersistence.save(record);
+      },
       onJobUpdate: (record: StyleTransferJobRecord) => githubJobPersistence.schedule(record),
     } : {}),
     preparation: {
