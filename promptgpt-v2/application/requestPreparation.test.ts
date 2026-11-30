@@ -375,6 +375,34 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   assert(sharedPredicateMismatchRejected, "a genuine shared-predicate mismatch must remain blocking");
   names.push("retain fail-closed behavior for genuine shared-predicate mismatches");
 
+  const sharedObjectIssue = {
+    propositionId: "p2", field: "object",
+    evidenceSpan: {
+      start: firstObjectStart,
+      end: firstObjectStart + firstObject.length,
+      text: firstObject,
+    },
+    explanation: "Проверить, не дублируется ли объект первой однородной пропозиции во второй.",
+  };
+  const sharedObjectPrompts: string[] = [];
+  const sharedObjectPrepared = await createStyleTransferRequestPreparer(
+    fakeRouterWithPromptCapture([
+      sharedPredicateExtraction,
+      { missingPropositions: [], missingRelations: [] },
+      interpretationAudit(["p1", "p2"], [sharedObjectIssue]),
+      { decisions: [{ issueIndex: 0, classification: "already-preserved", explanation: "Этот объект относится к первой однородной пропозиции и уже полностью представлен в ней; повторно включать его во вторую не требуется." }] },
+      structureAudit(["p1", "p2"]),
+    ], sharedObjectPrompts),
+    routes,
+    { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+  )({ requestId: "shared-object-sentence-scoped-evidence", sourceText: sharedPredicateSource, donorText: donor });
+  assert(
+    sharedObjectPrepared.inventory.propositions.length === 2 &&
+      sharedObjectPrompts.some((prompt) => prompt.includes("OBJECT/QUALIFICATION FINDINGS") || prompt.includes("FINDINGS:")),
+    "same-sentence object evidence outside a narrow sourceSpan must reach object/qualification adjudication",
+  );
+  names.push("route same-sentence shared-object findings to independent object/qualification adjudication");
+
   const predicativeComplementSource = "Современная урбанистическая среда, выступая средоточием всех цивилизационных достижений, влияет на жизнь общества.";
   const predicativeSpan = predicativeComplementSource.slice(0, predicativeComplementSource.indexOf(", влияет"));
   const predicativeIssue = {
