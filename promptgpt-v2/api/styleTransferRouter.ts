@@ -428,7 +428,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             status: result.status === "cancelled" ? "warning" : "completed",
             at: finishedAt,
             durationMs: Math.max(0, finishedAt - record.startedAt),
-            summary: `Итог: ${result.status}; кандидатов: ${result.candidates.length}; вызовов модели: ${(result.modelCalls ?? []).length}.`,
+            summary: `Итог: ${result.status}; кандидатов: ${(Array.isArray(result.candidates) ? result.candidates.length : 0)}; вызовов модели: ${(Array.isArray(result.modelCalls) ? result.modelCalls.length : 0)}.`,
           });
           record.updatedAt = finishedAt;
         } catch (error) {
