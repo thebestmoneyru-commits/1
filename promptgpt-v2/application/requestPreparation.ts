@@ -1115,7 +1115,9 @@ async function runBatchedInterpretationAudit(args: {
       responseSchema: INTERPRETATION_AUDIT_RESPONSE_SCHEMA,
       thinking: args.thinking,
       timeoutMs: args.timeoutMs,
-      maxAttemptsPerModel: 1,
+      // A single transient 503 must not discard the entire staged audit after earlier batches succeeded.
+      // ModelRouter retries only transient failures; semantic/schema failures remain non-retryable.
+      maxAttemptsPerModel: 2,
       signal: args.signal,
     });
     if (args.signal?.aborted) throw new Error("Request preparation was cancelled.");
