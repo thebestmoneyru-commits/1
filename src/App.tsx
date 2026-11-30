@@ -2739,6 +2739,7 @@ export default function App() {
             ? [...buildBackgroundDiagnosticSteps({
                 events: data?.jobDiagnostics?.events || [],
                 trace: data?.jobDiagnostics?.trace || [],
+                checkpoints: data?.jobDiagnostics?.checkpoints || [],
               }), ...timingSteps]
             : [{
                 stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
