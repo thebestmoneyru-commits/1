@@ -4,12 +4,46 @@ import type { StyleTransferService } from "../application/styleTransferService";
 import type { ModelCallDiagnostic, StyleTransferRequest, StyleTransferResponse, TransferTraceEvent } from "../application/applicationTypes";
 import { ModelRouterError } from "../infrastructure/modelRouter";
 
+export interface StyleTransferJobCheckpoint {
+  sequence: number;
+  id: string;
+  phase: "preparation" | "execution" | "finalization";
+  stage: string;
+  status: "running" | "completed" | "failed" | "warning";
+  at: number;
+  durationMs?: number;
+  modelCallCount: number;
+  traceEventCount: number;
+  summary: string;
+}
+
 export interface StyleTransferJobDiagnostics {
   events: Array<{ stage: string; status: "running" | "completed" | "failed" | "warning"; at: number; durationMs?: number; detail: string }>;
   modelCalls: ModelCallDiagnostic[];
   trace: TransferTraceEvent[];
+  /** Bounded, content-free checkpoints for inspecting and locating completed pipeline steps. */
+  checkpoints: StyleTransferJobCheckpoint[];
   currentCall?: { label: string; requestedModel: string; startedAt: number };
   preparationDurationMs?: number;
+}
+
+function appendJobCheckpoint(
+  record: StyleTransferJobRecord,
+  checkpoint: Omit<StyleTransferJobCheckpoint, "sequence" | "id" | "modelCallCount" | "traceEventCount">,
+): void {
+  if (!record.diagnostics) return;
+  const checkpoints = record.diagnostics.checkpoints ?? [];
+  const sequence = checkpoints.length ? checkpoints[checkpoints.length - 1].sequence + 1 : 1;
+  checkpoints.push({
+    ...checkpoint,
+    sequence,
+    id: `checkpoint-${sequence}`,
+    modelCallCount: record.diagnostics.modelCalls.length,
+    traceEventCount: record.diagnostics.trace.length,
+  });
+  // Keep the latest 250 checkpoints so a long-running job cannot grow diagnostics without bound.
+  if (checkpoints.length > 250) checkpoints.splice(0, checkpoints.length - 250);
+  record.diagnostics.checkpoints = checkpoints;
 }
 
 export interface StyleTransferJobRecord {
@@ -265,6 +299,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
           }],
           modelCalls: [],
           trace: [],
+          checkpoints: [],
         },
       };
       jobs.set(jobId, record);
@@ -284,6 +319,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
                 events: [...(record.diagnostics?.events ?? []), progress.event],
                 modelCalls: progress.modelCalls,
                 trace: record.diagnostics?.trace ?? [],
+                checkpoints: record.diagnostics?.checkpoints ?? [],
                 ...(progress.currentCall ? { currentCall: progress.currentCall } : {}),
                 ...(progress.event.stage === "request-preparation" && progress.event.durationMs !== undefined
                   ? { preparationDurationMs: progress.event.durationMs }
@@ -291,6 +327,14 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
                     ? { preparationDurationMs: record.diagnostics.preparationDurationMs }
                     : {}),
               };
+              appendJobCheckpoint(record, {
+                phase: "preparation",
+                stage: progress.event.stage,
+                status: progress.event.status,
+                at: progress.event.at,
+                ...(progress.event.durationMs !== undefined ? { durationMs: progress.event.durationMs } : {}),
+                summary: progress.event.detail,
+              });
               record.updatedAt = Date.now();
             },
           });
@@ -308,6 +352,7 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             }],
             modelCalls: record.diagnostics?.modelCalls ?? [],
             trace: record.diagnostics?.trace ?? [],
+            checkpoints: record.diagnostics?.checkpoints ?? [],
             ...(record.diagnostics?.preparationDurationMs !== undefined
               ? { preparationDurationMs: record.diagnostics.preparationDurationMs }
               : {}),
@@ -332,10 +377,24 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
                 events: record.diagnostics?.events ?? [],
                 modelCalls: record.diagnostics?.modelCalls ?? [],
                 trace: trace.map((event) => ({ ...event })),
+                checkpoints: record.diagnostics?.checkpoints ?? [],
                 ...(record.diagnostics?.preparationDurationMs !== undefined
                   ? { preparationDurationMs: record.diagnostics.preparationDurationMs }
                   : {}),
               };
+              const latestTrace = trace[trace.length - 1];
+              if (latestTrace) {
+                appendJobCheckpoint(record, {
+                  phase: "execution",
+                  stage: latestTrace.stage,
+                  status: latestTrace.status === "failed" ? "failed"
+                    : latestTrace.status === "warning" ? "warning"
+                    : latestTrace.status === "running" ? "running" : "completed",
+                  at: latestTrace.at,
+                  ...(latestTrace.durationMs !== undefined ? { durationMs: latestTrace.durationMs } : {}),
+                  summary: latestTrace.detail ?? latestTrace.message,
+                });
+              }
               record.updatedAt = Date.now();
             },
           });
@@ -360,8 +419,17 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             events: record.diagnostics?.events ?? [],
             modelCalls: result.modelCalls ?? record.diagnostics?.modelCalls ?? [],
             trace: Array.isArray(result.trace) ? result.trace.map((event) => ({ ...event })) : (record.diagnostics?.trace ?? []),
+            checkpoints: record.diagnostics?.checkpoints ?? [],
             preparationDurationMs: result.preparationDurationMs ?? prepared.preparationDurationMs ?? 0,
           };
+          appendJobCheckpoint(record, {
+            phase: "finalization",
+            stage: "final-decision",
+            status: result.status === "accepted" ? "completed" : result.status === "cancelled" ? "warning" : "failed",
+            at: finishedAt,
+            durationMs: Math.max(0, finishedAt - record.startedAt),
+            summary: `Итог: ${result.status}; кандидатов: ${result.candidates.length}; вызовов модели: ${(result.modelCalls ?? []).length}.`,
+          });
           record.updatedAt = finishedAt;
         } catch (error) {
           options.onError?.(error);
@@ -384,8 +452,17 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
               events: [{ stage: record.stage, status: "failed", at: finishedAt, detail: `${classified.code}: ${classified.message}` }],
               modelCalls: [],
               trace: [],
+              checkpoints: [],
             };
           }
+          appendJobCheckpoint(record, {
+            phase: record.stage === "preparing" ? "preparation" : "execution",
+            stage: "job-failed",
+            status: "failed",
+            at: finishedAt,
+            durationMs: Math.max(0, finishedAt - record.startedAt),
+            summary: `${classified.code}: ${classified.message}`,
+          });
           record.updatedAt = finishedAt;
         } finally {
           clearTimeout(jobTimer);
