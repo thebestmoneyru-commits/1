@@ -412,6 +412,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
           },
         }]),
         { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Проверка объекта остаётся подтверждённой." }] },
+        { repairs: [] },
       ),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
