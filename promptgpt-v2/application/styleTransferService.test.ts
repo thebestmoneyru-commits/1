@@ -694,15 +694,22 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
   }
 
   {
-    const { sourceText, request } = fixture();
+    const { request } = fixture();
+    // Keep the donor corpus independent from the source: otherwise the hard
+    // source-overlap gate and donor-opener adoption gate contradict each other.
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, автор обстоятельно рассматривает важные обстоятельства и показывает их значение для общей мысли. Однако затем он обращается к дальнейшему рассуждению и поясняет вывод."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && donorStyleBaseline.baseline, "critic fallback donor baseline must be created");
     let criticCalls = 0;
     const service = new StyleTransferService({
       candidateGenerator: {
-        async generate() {
-          return sourceText
-            .replaceAll("В этот день священник пришёл к людям и совершил молитву.", "В этот день пастырь посетил прихожан и вместе с ними помолился.")
-            .replaceAll("После службы он беседовал с каждым человеком, стараясь внимательно выслушать его и поддержать добрым словом.", "После службы пастырь говорил с каждым прихожанином, желая выслушать его и ободрить добрым словом.");
-        },
+        async generate() { return donorStyleText; },
       },
       critic: {
         async review() {
@@ -730,7 +737,10 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
         criticPolishThreshold: 101,
       },
     });
-    const result = await service.execute(request);
+    const result = await service.execute({
+      ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
+    });
     assert(criticCalls === 1, "criticPolishThreshold should trigger critic review for accepted candidate below threshold");
     assert(result.status === "accepted" && typeof result.selectedText === "string" && result.selectedText.length > 0,
       `monotonic guard must retain the previously accepted candidate if critic/repair does not improve or encounters no repairs; status=${result.status}; selectedText=${Boolean(result.selectedText)}; finalEvaluation=${JSON.stringify(result.candidates[0]?.finalEvaluation)}`);
