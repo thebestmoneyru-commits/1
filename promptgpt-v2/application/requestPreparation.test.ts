@@ -299,6 +299,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
             text: "город",
           },
         }]),
+        { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Проверка объекта остаётся подтверждённой." }] },
       ),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
@@ -1894,6 +1895,10 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         },
       ]),
       { decisions: [{ issueIndex: 2, classification: "genuine-mismatch", explanation: "Слово «места» уже является субъектом; предикат — «не остается», а объект — «этическому идеалу»." }] },
+      { decisions: [
+        { issueIndex: 0, classification: "genuine-mismatch", explanation: "Творительный агент отсутствует в object." },
+        { issueIndex: 1, classification: "genuine-mismatch", explanation: "Дополнение «совести» отсутствует в object." },
+      ] },
       {
         repairs: [
           { propositionId: "p1", object: "строгими физико-химическими законами", hasObject: true },
@@ -1952,6 +1957,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         },
       ]),
       { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Нужен глагольный или связочный предикат." }] },
+      { decisions: [{ issueIndex: 1, classification: "genuine-mismatch", explanation: "Зависимая часть подлежащего не должна оставаться в object; требуется восстановить полное subject." }] },
       {
         repairs: [
           { propositionId: "p1", predicate: "служит для удовлетворения", object: "постоянно расширяющегося спектра потребностей", hasObject: true },
@@ -2021,6 +2027,10 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         },
       ]),
       { decisions: [{ issueIndex: 2, classification: "genuine-mismatch", explanation: "Direct object must not be merged into predicate." }] },
+      { decisions: [
+        { issueIndex: 0, classification: "genuine-mismatch", explanation: "Предикативный комплемент ошибочно включён в object." },
+        { issueIndex: 1, classification: "genuine-mismatch", explanation: "Обстоятельственная группа ошибочно включена в object." },
+      ] },
       {
         repairs: [
           { propositionId: "p1", predicate: "делая более разнообразным и приятным", object: "его", hasObject: true },
@@ -2065,6 +2075,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
       ],
       { missingPropositions: [], missingRelations: [] },
       nonBlockingAuditFinding,
+      { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Спорное поле требует ручной проверки и не должно автоматически сниматься." }] },
       { repairs: [] },
       structureAudit(["p1"]),
     ),
