@@ -24,13 +24,16 @@ function fakeRouter(...outputs: unknown[]): ModelRouter {
 function fakeRouterWithPromptCapture(
   outputs: unknown[],
   prompts: string[],
-  requestOptions?: Array<{ maxAttemptsPerModel?: number }>,
+  requestOptions?: Array<{ maxAttemptsPerModel?: number; timeoutMs?: number }>,
 ): ModelRouter {
   let call = 0;
   return {
-    async generate(request?: { prompt?: string; maxAttemptsPerModel?: number }) {
+    async generate(request?: { prompt?: string; maxAttemptsPerModel?: number; timeoutMs?: number }) {
       prompts.push(request?.prompt ?? "");
-      requestOptions?.push({ maxAttemptsPerModel: request?.maxAttemptsPerModel });
+      requestOptions?.push({
+        maxAttemptsPerModel: request?.maxAttemptsPerModel,
+        timeoutMs: request?.timeoutMs,
+      });
       const output = outputs[Math.min(call, outputs.length - 1)];
       call += 1;
       return { text: JSON.stringify(output), requestedModel: "test", usedModel: "test", fallbackOccurred: false, attempts: [], warnings: [] };
@@ -444,25 +447,33 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     explanation: "Проверить объект первой пропозиции по исходному фрагменту.",
   };
   let repairedInterpretationAuditReachedSemanticGate = false;
+  const interpretationRepairOptions: Array<{ maxAttemptsPerModel?: number; timeoutMs?: number }> = [];
   try {
     await createStyleTransferRequestPreparer(
-      fakeRouter(
-        validExtraction,
-        { missingPropositions: [], missingRelations: [] },
-        interpretationAudit(["p1"], [repairableInterpretationIssue]),
-        interpretationAudit(["p1", "p2"], [{
-          ...repairableInterpretationIssue,
-          evidenceSpan: {
-            start: source.indexOf("город"),
-            end: source.indexOf("город") + "город".length,
-            text: "город",
-          },
-        }]),
-        { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Проверка объекта остаётся подтверждённой." }] },
-        { repairs: [] },
+      fakeRouterWithPromptCapture(
+        [
+          validExtraction,
+          { missingPropositions: [], missingRelations: [] },
+          interpretationAudit(["p1"], [repairableInterpretationIssue]),
+          interpretationAudit(["p1", "p2"], [{
+            ...repairableInterpretationIssue,
+            evidenceSpan: {
+              start: source.indexOf("город"),
+              end: source.indexOf("город") + "город".length,
+              text: "город",
+            },
+          }]),
+          { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Проверка объекта остаётся подтверждённой." }] },
+          { repairs: [] },
+        ],
+        [],
+        interpretationRepairOptions,
       ),
       routes,
-      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+      {
+        analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
+        extractionTimeoutMs: 90_000,
+      },
     )({ requestId: "bounded-interpretation-audit-repair", sourceText: source, donorText: donor });
   } catch (error) {
     repairedInterpretationAuditReachedSemanticGate =
@@ -473,7 +484,13 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     repairedInterpretationAuditReachedSemanticGate,
     "one bounded audit repair must correct checked IDs and evidence anchors without suppressing the original semantic finding",
   );
+  assert(
+    interpretationRepairOptions[3]?.timeoutMs === 45_000 &&
+    interpretationRepairOptions[3]?.maxAttemptsPerModel === 1,
+    "technical interpretation-audit repair must cap each model call at 45 seconds even when extractionTimeoutMs is 90 seconds, while retaining bounded single attempts",
+  );
   names.push("repair interpretation-audit bookkeeping and evidence anchors once while preserving immutable findings");
+  names.push("cap technical interpretation-audit repair calls at 45 seconds independently of broader extraction timeouts");
 
   const sharedPredicateSource = "Общая причина влечет за собой упразднение моральной ответственности и превращение исторического процесса в механическую последовательность фактов.";
   const firstObject = "упразднение моральной ответственности";
