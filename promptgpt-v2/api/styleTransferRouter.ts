@@ -447,7 +447,31 @@ export function createStyleTransferApiRouter(options: StyleTransferApiOptions): 
             summary: `Итог: ${result.status}; кандидатов: ${(Array.isArray(result.candidates) ? result.candidates.length : 0)}; вызовов модели: ${(Array.isArray(result.modelCalls) ? result.modelCalls.length : 0)}.`,
           });
           record.updatedAt = finishedAt;
-          await options.persistJob?.(record);
+          try {
+            await options.persistJob?.(record);
+          } catch (persistError) {
+            options.onError?.(persistError);
+            record.status = "failed";
+            record.stage = "failed";
+            record.httpStatus = 503;
+            record.completedAt = Date.now();
+            record.error = {
+              code: "JOB_STORAGE_UNAVAILABLE",
+              message: "Результат сформирован, но не удалось сохранить его в приватном хранилище GitHub. Проверьте доступ к репозиторию и повторите запуск.",
+            };
+            record.diagnostics?.events.push({
+              stage: "job-storage",
+              status: "failed",
+              at: record.completedAt,
+              detail: "Финальный результат не был подтверждён приватным хранилищем GitHub.",
+            });
+            record.updatedAt = record.completedAt;
+            try {
+              await options.persistJob?.(record);
+            } catch (retryError) {
+              options.onError?.(retryError);
+            }
+          }
         } catch (error) {
           options.onError?.(error);
           const classified = classifyRouterFailure(error);
