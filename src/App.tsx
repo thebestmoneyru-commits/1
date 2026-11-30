@@ -2704,10 +2704,16 @@ export default function App() {
           outputChars: outStr.length,
           warnings: Array.isArray(data?.warnings) ? data.warnings : [],
           steps: [
-            ...buildBackgroundDiagnosticSteps(data?.jobDiagnostics),
+            ...buildBackgroundDiagnosticSteps({
+              events: data?.jobDiagnostics?.events || [],
+              trace: data?.jobDiagnostics?.trace || [],
+            }),
             ...timingSteps,
           ].length
-            ? [...buildBackgroundDiagnosticSteps(data?.jobDiagnostics), ...timingSteps]
+            ? [...buildBackgroundDiagnosticSteps({
+                events: data?.jobDiagnostics?.events || [],
+                trace: data?.jobDiagnostics?.trace || [],
+              }), ...timingSteps]
             : [{
                 stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
                 status: data?.status === 'accepted' || data?.status === 'needs-review' ? 'completed' : 'warning',
