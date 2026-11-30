@@ -132,6 +132,8 @@ export interface ExtendedDiagnosticsLog {
   }>;
   warnings: string[];
   error?: string;
+  /** Full structured backend diagnostics, retained for deep inspection and export. */
+  details?: any;
 }
 
 /* ========================================================================= */
@@ -1294,6 +1296,9 @@ function ExtendedDiagnosticsPanel({ log }: { log: ExtendedDiagnosticsLog | null 
             <div className="min-w-0">
               <span className="font-semibold text-slate-200">{st.stage}</span>
               <span className="text-slate-400 ml-2">— {st.detail}</span>
+              {typeof (st as any).timestamp === 'string' && (
+                <div className="text-[10px] text-slate-500 font-mono mt-0.5">{(st as any).timestamp}</div>
+              )}
             </div>
             <span className="shrink-0 font-mono text-[10px] text-cyan-300 tabular-nums">{formatDuration(st.durationMs)}</span>
           </div>
@@ -1315,6 +1320,14 @@ function ExtendedDiagnosticsPanel({ log }: { log: ExtendedDiagnosticsLog | null 
         <div className="rounded-lg bg-red-950/40 border border-red-800 p-2.5 text-red-200 font-semibold">
           Ошибка: {log.error}
         </div>
+      )}
+      {log.details && (
+        <details className="rounded-lg border border-slate-700 bg-slate-950/70 p-3">
+          <summary className="cursor-pointer text-indigo-300 font-semibold">Полный журнал: вызовы моделей, попытки, trace и данные кандидатов</summary>
+          <pre className="mt-3 max-h-[560px] overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-slate-300">
+            {JSON.stringify(log.details, null, 2)}
+          </pre>
+        </details>
       )}
     </details>
   );
@@ -1489,6 +1502,78 @@ function TextInputCard({
 /* APP                                                                       */
 /* ========================================================================= */
 
+let promptCompletionAudioContext: AudioContext | null = null;
+
+function primePromptCompletionSound() {
+  try {
+    if (typeof window === 'undefined' || !('AudioContext' in window)) return;
+    promptCompletionAudioContext ??= new AudioContext();
+    if (promptCompletionAudioContext.state === 'suspended') {
+      void promptCompletionAudioContext.resume().catch(() => undefined);
+    }
+  } catch {
+    /* Звук необязателен: блокировка браузером не должна мешать обработке. */
+  }
+}
+
+function playPromptCompletionSound() {
+  try {
+    if (!promptCompletionAudioContext) return;
+    const context = promptCompletionAudioContext;
+    void context.resume().then(() => {
+      const notes = [880, 1046.5, 1318.5];
+      notes.forEach((frequency, index) => {
+        const startAt = context.currentTime + index * 0.16;
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(frequency, startAt);
+        gain.gain.setValueAtTime(0.0001, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.12, startAt + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.13);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(startAt);
+        oscillator.stop(startAt + 0.14);
+      });
+    }).catch(() => undefined);
+  } catch {
+    /* Не прерываем завершение задания из-за звукового уведомления. */
+  }
+}
+
+function buildBackgroundDiagnosticSteps(diagnostics: any): ExtendedDiagnosticsLog['steps'] {
+  if (!diagnostics || typeof diagnostics !== 'object') return [];
+  const events = Array.isArray(diagnostics.events) ? diagnostics.events : [];
+  const trace = Array.isArray(diagnostics.trace) ? diagnostics.trace : [];
+  const modelCalls = Array.isArray(diagnostics.modelCalls) ? diagnostics.modelCalls : [];
+  return [
+    ...events.map((event: any) => ({
+      stage: String(event.stage || 'Этап подготовки'),
+      status: event.status === 'completed' ? 'completed' as const
+        : event.status === 'failed' ? 'failed' as const
+        : event.status === 'running' ? 'warning' as const : 'skipped' as const,
+      durationMs: Math.max(0, Number(event.durationMs) || 0),
+      detail: String(event.detail || ''),
+      timestamp: typeof event.at === 'number' ? new Date(event.at).toISOString() : undefined,
+    })),
+    ...trace.map((event: any) => ({
+      stage: `Конвейер: ${String(event.stage || 'этап')}${event.candidateId ? ` · ${event.candidateId}` : ''}`,
+      status: event.stage === 'failed' || event.stage === 'cancelled' ? 'failed' as const : 'completed' as const,
+      durationMs: Math.max(0, Number(event.durationMs) || 0),
+      detail: String(event.message || event.detail || ''),
+      timestamp: typeof event.at === 'number' ? new Date(event.at).toISOString() : undefined,
+    })),
+    ...modelCalls.map((call: any) => ({
+      stage: `Вызов модели ${call.sequence || ''}: ${call.label || call.task || 'этап'}`,
+      status: call.success ? 'completed' as const : 'failed' as const,
+      durationMs: Math.max(0, Number(call.durationMs) || 0),
+      detail: `Модель: ${call.usedModel || call.requestedModel || 'неизвестно'}; попыток: ${Array.isArray(call.attempts) ? call.attempts.length : 0}${call.fallbackOccurred ? '; fallback выполнен' : ''}${call.error?.message ? '; ошибка: ' + call.error.message : ''}`,
+      timestamp: typeof call.startedAt === 'number' ? new Date(call.startedAt).toISOString() : undefined,
+    })),
+  ];
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('style-dna');
   const [activeWorkbenchDetector, setActiveWorkbenchDetector] = useState<string | null>(null);
@@ -1598,9 +1683,36 @@ export default function App() {
   const [showPromptDetails, setShowPromptDetails] = useState(false);
   const [showActivePromptSummary, setShowActivePromptSummary] = useState(false);
 
-  const [flags, setFlags] = useState<Flags>(DEFAULT_FLAGS);
+  const [flags, setFlags] = useState<Flags>(() => {
+    try {
+      const raw = localStorage.getItem('promptgpt_v5_module_flags');
+      const saved = raw ? JSON.parse(raw) as Partial<Record<FlagKey, unknown>> : {};
+      return Object.fromEntries(ALL_FLAG_KEYS.map((key) => [
+        key,
+        typeof saved[key] === 'boolean' ? saved[key] : DEFAULT_FLAGS[key],
+      ])) as Flags;
+    } catch {
+      return DEFAULT_FLAGS;
+    }
+  });
+  const persistFlags = (next: Flags) => {
+    setFlags(next);
+    try {
+      localStorage.setItem('promptgpt_v5_module_flags', JSON.stringify(next));
+    } catch {
+      /* Сохранение настроек не должно блокировать переключение модулей. */
+    }
+  };
   const activeEnginesCount = ALL_FLAG_KEYS.filter((k) => flags[k]).length;
-  const toggleFlag = (k: FlagKey) => setFlags((prev) => ({ ...prev, [k]: !prev[k] }));
+  const toggleFlag = (k: FlagKey) => setFlags((prev) => {
+    const next = { ...prev, [k]: !prev[k] };
+    try {
+      localStorage.setItem('promptgpt_v5_module_flags', JSON.stringify(next));
+    } catch {
+      /* ignore storage error */
+    }
+    return next;
+  });
 
   // Model
   const [selectedModel, setSelectedModel] = useState<string>(() => {
@@ -1953,7 +2065,7 @@ export default function App() {
   };
 
   const handleApplyPromptTemplate = (tpl: PromptTemplate) => {
-    setFlags({ ...tpl.config.flags });
+    persistFlags({ ...tpl.config.flags });
     handleChangeV2StyleIntensity(tpl.config.v2StyleIntensity);
     handleChangeV2CustomInstructions(tpl.config.v2CustomInstructions);
     setStyleIntensity(tpl.config.styleIntensity);
@@ -2069,8 +2181,12 @@ export default function App() {
       throw new Error('Сервер не вернул номер фонового задания PROMPTGPT v2.');
     }
 
-    const deadline = performance.now() + 11 * 60 * 1000;
+    // The server's hard background limit is 12 minutes. Wait slightly longer
+    // so its terminal status and last diagnostic snapshot can reach the UI.
+    const deadline = performance.now() + 13 * 60 * 1000;
+    const pollStartedAt = performance.now();
     let consecutivePollErrors = 0;
+    let lastJobData: any = { jobId: accepted.jobId, stage: 'preparing' };
 
     while (performance.now() < deadline) {
       await sleep(1500);
@@ -2114,8 +2230,43 @@ export default function App() {
       }
 
       consecutivePollErrors = 0;
+      lastJobData = data;
+      if (typeof data?.buildId === 'string') setServerBuildId(data.buildId);
+      if (data?.diagnostics && typeof data.diagnostics === 'object') {
+        const progressSteps = buildBackgroundDiagnosticSteps(data.diagnostics);
+        const elapsed = Math.max(0, performance.now() - pollStartedAt);
+        setDnaDiagnostics({
+          operation: 'PromptGPT v2 Pipeline',
+          startedAt: new Date(Date.now() - elapsed).toISOString(),
+          finishedAt: new Date().toISOString(),
+          durationMs: elapsed,
+          model: body?.model || 'неизвестна',
+          status: data.status === 'failed' ? 'error' : 'degraded',
+          ...(typeof data.buildId === 'string' ? { buildId: data.buildId } : {}),
+          activeFlags: MODULES.filter((m) => flags[m.key]).map((m) => m.title),
+          activeShieldsCount,
+          inputChars: String(body?.donorText || '').length + String(body?.sourceText || '').length,
+          outputChars: 0,
+          warnings: data.diagnostics.currentCall
+            ? [`Сейчас выполняется: ${data.diagnostics.currentCall.label} · ${data.diagnostics.currentCall.requestedModel}`]
+            : [],
+          error: data.status === 'failed' ? data?.error?.message : undefined,
+          steps: progressSteps,
+          details: data.diagnostics,
+        });
+        setV2Diagnostics({
+          status: data.status,
+          buildId: data.buildId || null,
+          stage: data.stage,
+          elapsedMs: data.elapsedMs,
+          diagnostics: data.diagnostics,
+          error: data.error || null,
+        });
+      }
       if (data.status === 'completed') {
-        if (data.result && typeof data.result === 'object') return data.result;
+        if (data.result && typeof data.result === 'object') {
+          return { ...data.result, jobDiagnostics: data.diagnostics, jobId: accepted.jobId };
+        }
         throw new Error('Фоновое задание завершилось без результата.');
       }
       if (data.status === 'failed') {
@@ -2139,11 +2290,22 @@ export default function App() {
         : data.stage === 'executing'
           ? 'перенос стиля и проверка'
           : 'обработка';
-      const elapsedSeconds = Math.round((performance.now() - (deadline - 11 * 60 * 1000)) / 1000);
-      setV2Status(`PROMPTGPT v2: ${stageLabel} · ${elapsedSeconds} сек.`);
+      const elapsedSeconds = Math.round((performance.now() - pollStartedAt) / 1000);
+      const currentCall = data?.diagnostics?.currentCall;
+      setV2Status(`PROMPTGPT v2: ${stageLabel} · ${elapsedSeconds} сек.${currentCall ? ` · ${currentCall.label}` : ''}`);
     }
 
-    throw new Error('Превышено безопасное время ожидания фонового задания (11 минут). Проверьте журнал диагностики.');
+    const failure = new Error('Сервер не завершил фоновое задание за 13 минут. Последний снимок диагностики сохранён; проверьте этап и текущий вызов модели.') as Error & {
+      buildId?: string;
+      serverPayload?: any;
+      errorCode?: string;
+      stage?: string;
+    };
+    failure.buildId = typeof lastJobData?.buildId === 'string' ? lastJobData.buildId : undefined;
+    failure.serverPayload = lastJobData;
+    failure.errorCode = 'CLIENT_POLL_TIMEOUT';
+    failure.stage = typeof lastJobData?.stage === 'string' ? lastJobData.stage : 'unknown';
+    throw failure;
   };
 
   const applyScores = (items: any[]) => {
@@ -2282,6 +2444,8 @@ export default function App() {
       setError('Пожалуйста, заполните оба поля: Текст 1 (образец стиля) и Текст 2 (содержание).');
       return;
     }
+    primePromptCompletionSound();
+    primePromptCompletionSound();
     const startedPerf = performance.now();
     const startedIso = new Date().toISOString();
     setIsGeneratingDna(true);
@@ -2406,6 +2570,7 @@ export default function App() {
       });
     } finally {
       setIsGeneratingDna(false);
+      playPromptCompletionSound();
     }
   };
 
@@ -3394,28 +3559,28 @@ export default function App() {
                 <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                   <button
                     type="button"
-                    onClick={() => setFlags(PRESET_ALL)}
+                    onClick={() => persistFlags(PRESET_ALL)}
                     className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold"
                   >
                     Включить все (9)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFlags(PRESET_RECOMMENDED)}
+                    onClick={() => persistFlags(PRESET_RECOMMENDED)}
                     className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold"
                   >
                     Рекомендуемые (7)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFlags(PRESET_AUTHOR)}
+                    onClick={() => persistFlags(PRESET_AUTHOR)}
                     className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700"
                   >
                     Только ДНК автора (3)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFlags(PRESET_NONE)}
+                    onClick={() => persistFlags(PRESET_NONE)}
                     className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 text-xs font-medium border border-slate-700"
                   >
                     Сбросить все
