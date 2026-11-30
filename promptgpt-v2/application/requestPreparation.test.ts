@@ -51,6 +51,49 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   names.push("build source-bound inventory and donor baseline");
 
   {
+    const stagedSource = "Первое утверждение сохраняется.\n\nВторое утверждение сохраняется.";
+    const firstSentence = "Первое утверждение сохраняется.";
+    const secondSentence = "Второе утверждение сохраняется.";
+    const stagedPrompts: string[] = [];
+    const stagedOutputs = [
+      [{
+        id: "p1", summary: firstSentence,
+        sourceSpan: { start: 0, end: firstSentence.length, text: firstSentence },
+        subject: "Первое утверждение", predicate: "сохраняется", polarity: "positive",
+        qualifications: [], relations: [], mandatory: true,
+      }],
+      [{
+        id: "p1", summary: secondSentence,
+        sourceSpan: { start: 0, end: secondSentence.length, text: secondSentence },
+        subject: "Второе утверждение", predicate: "сохраняется", polarity: "positive",
+        qualifications: [], relations: [], mandatory: true,
+      }],
+      { missingPropositions: [], missingRelations: [] },
+      interpretationAudit(["p1", "p2"]),
+      structureAudit(["p1", "p2"]),
+    ];
+    const stagedPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture(stagedOutputs, stagedPrompts),
+      routes,
+      {
+        stagedExtraction: true,
+        extractionChunkCharacters: 40,
+        analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
+      },
+    )({ requestId: "staged-extraction-test", sourceText: stagedSource, donorText: donor });
+    const stagedProps = stagedPrepared.inventory.propositions;
+    assert(stagedPrompts.length === 5, "staged extraction must use two extraction calls followed by the three global audit calls");
+    assert(stagedPrompts[0]?.includes("STAGED EXTRACTION CHUNK 1/2"), "first extraction prompt must identify its chunk");
+    assert(stagedPrompts[1]?.includes("STAGED EXTRACTION CHUNK 2/2"), "second extraction prompt must identify its chunk");
+    assert(stagedProps.length === 2, "all chunk propositions must be merged");
+    assert(stagedProps[0]?.id === "p1" && stagedProps[1]?.id === "p2", "chunk-local IDs must be remapped to globally unique IDs");
+    assert(stagedProps[1]?.sourceSpan.start === stagedSource.indexOf(secondSentence), "later chunk offsets must be restored to original source coordinates");
+    assert(stagedProps[1]?.sourceSpan.text === secondSentence, "later chunk sourceSpan must remain an exact source substring");
+    names.push("extract long source sequentially, remap IDs, restore UTF-16 offsets, and retain global audits");
+  }
+
+
+  {
     const modifierSource = "Любая модель смысла, базирующаяся исключительно на материи, обнаруживает свою предельную несостоятельность, неизбежно сталкиваясь с неутолимой жаждой вечности.";
     const modifierStart = modifierSource.indexOf("Любая");
     const modifierExtraction = [{
