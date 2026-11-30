@@ -749,13 +749,14 @@ async function runBatchedCompletenessAudit(args: {
   for (let batchIndex = 0; batchIndex < chunks.length; batchIndex += 1) {
     if (args.signal?.aborted) throw new Error("Request preparation was cancelled.");
     const chunk = chunks[batchIndex];
-    const previousSentence = chunk.start > 0
-      ? getSentenceBounds(args.sourceText, chunk.start - 1)
-      : { start: 0, end: 0 };
+    const precedingBoundaries = [...args.sourceText.slice(0, chunk.start).matchAll(/[.!?…][)"'»”’]*\s+/gu)];
+    const contextStart = precedingBoundaries.length >= 2
+      ? (precedingBoundaries[precedingBoundaries.length - 2].index ?? 0) +
+        precedingBoundaries[precedingBoundaries.length - 2][0].length
+      : 0;
     const nextSentence = chunk.end < args.sourceText.length
       ? getSentenceBounds(args.sourceText, chunk.end)
       : { start: args.sourceText.length, end: args.sourceText.length };
-    const contextStart = previousSentence.start;
     const contextEnd = Math.max(chunk.end, nextSentence.end);
     const batchSourceText = args.sourceText.slice(contextStart, contextEnd);
     const localPropositions = args.propositions
