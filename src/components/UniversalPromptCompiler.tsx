@@ -7,6 +7,8 @@ import {
 } from "../utils/upcPromptCompiler";
 
 const STORAGE_KEY = "promptgpt_upc_draft_v1";
+const SESSION_KEY = "promptgpt_upc_session_draft_v1";
+const PERSIST_KEY = "promptgpt_upc_persist_enabled_v1";
 
 const mainFields: Array<{ key: keyof UPCForm; label: string; placeholder: string; rows: number }> = [
   { key: "task", label: "TASK — что нужно получить", placeholder: "Например: подготовить проверенный доклад на тему...", rows: 3 },
@@ -38,19 +40,24 @@ const advancedFields: Array<{ key: keyof UPCForm; label: string; placeholder: st
 export const UniversalPromptCompiler: React.FC = () => {
   const [form, setForm] = useState<UPCForm>(EMPTY_UPC_FORM);
   const [hydrated, setHydrated] = useState(false);
+  const [persistDraft, setPersistDraft] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
 
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem(STORAGE_KEY);
+      const persistent = window.localStorage.getItem(PERSIST_KEY) === "true";
+      setPersistDraft(persistent);
+      const stored = persistent
+        ? window.localStorage.getItem(STORAGE_KEY)
+        : window.sessionStorage.getItem(SESSION_KEY);
       if (stored) {
         const parsed = JSON.parse(stored) as Partial<UPCForm>;
         setForm({ ...EMPTY_UPC_FORM, ...parsed });
       }
     } catch {
-      // A corrupt local draft must not prevent the compiler from opening.
+      // A corrupt or unavailable browser draft must not prevent the compiler from opening.
     } finally {
       setHydrated(true);
     }
@@ -59,11 +66,19 @@ export const UniversalPromptCompiler: React.FC = () => {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
+      if (persistDraft) {
+        window.localStorage.setItem(PERSIST_KEY, "true");
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
+        window.sessionStorage.removeItem(SESSION_KEY);
+      } else {
+        window.localStorage.setItem(PERSIST_KEY, "false");
+        window.localStorage.removeItem(STORAGE_KEY);
+        window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(form));
+      }
     } catch {
-      // The current session remains usable if local storage is unavailable.
+      // The current session remains usable if browser storage is unavailable.
     }
-  }, [form, hydrated]);
+  }, [form, hydrated, persistDraft]);
 
   const compilation = useMemo(() => compileUniversalPrompt(form), [form]);
 
@@ -119,10 +134,18 @@ export const UniversalPromptCompiler: React.FC = () => {
             </button>
           </div>
         </div>
-        <div className="mt-5 flex flex-wrap gap-2 text-[11px]">
+        <div className="mt-5 flex flex-wrap items-center gap-3 text-[11px]">
           <span className="rounded-full border border-slate-700 bg-slate-950/60 px-3 py-1 text-slate-300">Домен: {compilation.domain}</span>
           <span className="rounded-full border border-slate-700 bg-slate-950/60 px-3 py-1 text-slate-300">Стратегия: {compilation.strategy}</span>
-          <span className="rounded-full border border-emerald-700/50 bg-emerald-950/40 px-3 py-1 text-emerald-300">Черновик сохраняется автоматически</span>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-700 bg-slate-950/60 px-3 py-1 text-slate-300">
+            <input
+              type="checkbox"
+              checked={persistDraft}
+              onChange={(event) => setPersistDraft(event.target.checked)}
+              className="accent-indigo-500"
+            />
+            Сохранять черновик после закрытия браузера
+          </label>
         </div>
       </section>
 
