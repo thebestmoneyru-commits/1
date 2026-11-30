@@ -111,7 +111,8 @@ export function createGitHubJobPersistence(config: {
     async loadRecent() {
       const treeUrl = `${GITHUB_API}/repos/${repository}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
       const treeResponse = await request(treeUrl);
-      const tree = await treeResponse.json() as { tree?: Array<{ path?: string; type?: string }> };
+      const tree = await treeResponse.json() as { truncated?: boolean; tree?: Array<{ path?: string; type?: string }> };
+      if (tree.truncated) throw new Error("GitHub repository tree was truncated; refusing to claim a complete job restore.");
       const paths = (tree.tree ?? [])
         .filter((item) => item.type === "blob" && item.path?.startsWith(JOB_PREFIX) && item.path.endsWith(".json"))
         .map((item) => item.path!)
@@ -162,7 +163,7 @@ export function createGitHubJobPersistence(config: {
         if (latest) void writeSnapshot(latest).catch((error) => {
           console.error("[PROMPTGPT GitHub job storage] Snapshot write failed:", error);
         });
-      }, 2000);
+      }, 5000);
       timers.set(record.jobId, timer);
     },
     async flush(record) {
