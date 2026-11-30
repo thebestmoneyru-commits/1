@@ -3308,9 +3308,9 @@ export default function App() {
               <div
                 data-testid="branch-version-label"
                 className="mt-1 inline-flex max-w-full items-center rounded-md border border-emerald-500/50 bg-emerald-950/70 px-2 py-1 text-[11px] font-semibold text-emerald-300"
-                title="Открыта рабочая экспериментальная ветка"
+                title="Открыта основная ветка main"
               >
-                feature/2026-11-26
+                Основной MAIN
               </div>
               <div
                 data-testid="server-build-id-label"
