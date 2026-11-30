@@ -298,16 +298,21 @@ const V2_ANALYZER_OPTIONS = {
 };
 
 function buildV2CatalogForModel(preferredModelId: string) {
-  // Двусторонний резервный маршрут: при 503 UNAVAILABLE или квоте на одном движке
-  // роутер автоматически переключается на второй доступный бесплатный движок.
-  // Для gemini-4-hydrogen вспомогательные JSON-этапы предпочитают Flash Lite,
-  // чтобы беречь дневную квоту Hydrogen, но при 503 на Flash Lite могут опереться на Hydrogen.
+  // The model selected by the user is the default for every pipeline task,
+  // including independent semantic audits. A separate audit model is optional
+  // and must be configured explicitly; an alternate engine is used only as fallback.
   const secondaryModelId =
     preferredModelId === V2_FALLBACK_MODEL_ID ? 'gemini-4-hydrogen' : V2_FALLBACK_MODEL_ID;
-  const fallbackModels = secondaryModelId ? [secondaryModelId] : undefined;
+  const fallbackModels = [secondaryModelId];
   const isQuotaLimitedPrimary = preferredModelId === 'gemini-4-hydrogen';
-  const auxPreferred = isQuotaLimitedPrimary ? V2_FALLBACK_MODEL_ID : preferredModelId;
-  const auxFallback = isQuotaLimitedPrimary ? [preferredModelId] : fallbackModels;
+  const auxPreferred = preferredModelId;
+  const auxFallback = fallbackModels;
+  const configuredAuditModelId = process.env.PROMPTGPT_V2_AUDIT_MODEL?.trim();
+  const auditPreferred =
+    configuredAuditModelId && V2_ALLOWED_MODELS.has(normalizeModelId(configuredAuditModelId))
+      ? normalizeModelId(configuredAuditModelId)
+      : preferredModelId;
+  const auditFallback = [auditPreferred === preferredModelId ? secondaryModelId : preferredModelId];
   return {
     models: [
       {
@@ -337,8 +342,10 @@ function buildV2CatalogForModel(preferredModelId: string) {
       surgicalRepair: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticVerification: { preferredModel: auxPreferred, fallbackModels: auxFallback },
       semanticExtraction: { preferredModel: auxPreferred, fallbackModels: auxFallback },
-      // Independent audits start on the alternate engine, not the extraction engine.
-      semanticAudit: { preferredModel: secondaryModelId, fallbackModels: [preferredModelId] },
+      // The audit remains a separate independent call. It uses the selected model
+      // by default, or PROMPTGPT_V2_AUDIT_MODEL when explicitly configured.
+      // The alternate engine is only a fallback after the preferred audit engine fails.
+      semanticAudit: { preferredModel: auditPreferred, fallbackModels: auditFallback },
     },
   };
 }
