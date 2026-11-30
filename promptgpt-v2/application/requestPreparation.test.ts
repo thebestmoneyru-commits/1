@@ -160,6 +160,33 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   }
 
   {
+    const repairOptions: Array<{ maxAttemptsPerModel?: number }> = [];
+    const badExtraction = validExtraction.map((item, index) => index === 0
+      ? { ...item, sourceSpan: { start: 0, end: 12, text: "ошибочная цитата" } }
+      : item);
+    const repaired = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        badExtraction,
+        validExtraction.map((item) => ({
+          id: item.id,
+          sourceSpan: item.sourceSpan,
+        })),
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1", "p2"]),
+        structureAudit(["p1", "p2"]),
+      ], [], repairOptions),
+      routes,
+      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+    )({ requestId: "primary-source-span-retry", sourceText: source, donorText: donor });
+    assert(repaired.inventory.propositions.length === 2, "source-span repair must retain the already extracted proposition inventory");
+    assert(
+      repairOptions[1]?.maxAttemptsPerModel === 2,
+      "primary source-span repair must allow one bounded retry for transient provider unavailability",
+    );
+    names.push("retry transient provider failures during primary source-span repair without changing semantic fields");
+  }
+
+  {
     const repairSource = "Святитель пришёл в город, потому что он помог людям. Дополнительное утверждение сохранено.";
     const firstText = "Святитель пришёл в город";
     const secondText = "он помог людям";
@@ -182,6 +209,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
       },
     ];
     const prompts: string[] = [];
+    const repairOptions: Array<{ maxAttemptsPerModel?: number }> = [];
     const repaired = await createStyleTransferRequestPreparer(
       fakeRouterWithPromptCapture([
         extraction,
@@ -203,7 +231,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         }],
         interpretationAudit(["p1", "p2", "p3"]),
         { checkedPropositionIds: ["p1", "p2", "p3"], checkedRelationKeys: [JSON.stringify(["cause", "p1", "p2", "потому что"])], issues: [] },
-      ], prompts),
+      ], prompts, repairOptions),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
     )({ requestId: "completeness-span-and-relation-repair", sourceText: repairSource, donorText: donor });
@@ -219,6 +247,10 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         item.kind === "cause" && item.from === "p1" && item.to === "p2" && item.expression === "потому что",
       ),
       "completeness audit must re-home a valid relation attached to the wrong recovered proposition",
+    );
+    assert(
+      repairOptions[2]?.maxAttemptsPerModel === 2,
+      "completeness source-span repair must allow one bounded retry for transient provider unavailability",
     );
     assert(
       prompts.some((prompt) => prompt.includes("исправь ТОЛЬКО sourceSpan") || prompt.includes("Исправь ТОЛЬКО sourceSpan")),
