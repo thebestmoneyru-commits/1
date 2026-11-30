@@ -698,7 +698,11 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     let criticCalls = 0;
     const service = new StyleTransferService({
       candidateGenerator: {
-        async generate() { return sourceText.replace("молитву.", "молитву — с глубоким вниманием."); },
+        async generate() {
+          return sourceText
+            .replaceAll("В этот день священник пришёл к людям и совершил молитву.", "Священник в тот день пришёл к людям, чтобы вместе с ними помолиться.")
+            .replaceAll("После службы он беседовал с каждым человеком, стараясь внимательно выслушать его и поддержать добрым словом.", "Затем он разговаривал со всеми поочерёдно, внимательно слушая каждого и стараясь ободрить.");
+        },
       },
       critic: {
         async review() {
