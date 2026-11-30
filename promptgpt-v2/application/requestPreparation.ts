@@ -821,8 +821,8 @@ async function runBatchedCompletenessAudit(args: {
     const validation = validatePropositionExtraction(batchSourceText, normalized, localExistingIds);
     if (!validation.valid) {
       throw new Error(
-        "Semantic completeness audit batch " + (batchIndex + 1) + "/" + chunks.length +
-        " failed source-bound validation: " + validation.errors.join(" "),
+        "Semantic completeness audit failed source-bound validation in batch " +
+        (batchIndex + 1) + "/" + chunks.length + ": " + validation.errors.join(" "),
       );
     }
     for (const proposition of validation.propositions) {
