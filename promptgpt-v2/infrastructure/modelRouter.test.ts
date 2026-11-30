@@ -162,6 +162,45 @@ export async function runModelRouterSelfTests(): Promise<{ passed: number; names
   );
   names.push("short rate-limit recovery when fallback is daily-exhausted");
 
+  let emptyRecoveryPrimaryCalls = 0;
+  const emptyRecoveryRouter = new ModelRouter({
+    models,
+    maxAttemptsPerModel: 1,
+    cooldownMs: { "rate-limit": 20, "quota-exhausted": 60_000 },
+    adapter: {
+      async invoke(request) {
+        if (request.modelId === "primary") {
+          emptyRecoveryPrimaryCalls++;
+          if (emptyRecoveryPrimaryCalls === 1) {
+            throw { status: 429, message: "RESOURCE_EXHAUSTED GenerateRequestsPerMinute" };
+          }
+          await delay(12);
+          return "   ";
+        }
+        throw { status: 429, message: "RESOURCE_EXHAUSTED GenerateRequestsPerDay" };
+      },
+    },
+  });
+  const emptyRecoveryError = await emptyRecoveryRouter.generate({
+    task: "candidate-generation",
+    preferredModel: "primary",
+    fallbackModels: ["fallback"],
+    prompt: "empty-recovery",
+  }).then(() => undefined).catch((error) => error);
+  const emptyRecoveryAttempt = emptyRecoveryError?.attempts?.[emptyRecoveryError.attempts.length - 1];
+  assert(
+    emptyRecoveryError?.kind === "empty-response" &&
+      emptyRecoveryError?.modelId === "primary" &&
+      emptyRecoveryPrimaryCalls === 2 &&
+      emptyRecoveryAttempt?.errorKind === "empty-response",
+    "an empty response during primary recovery must be reported as the primary empty-response error, not the earlier fallback quota error",
+  );
+  assert(
+    emptyRecoveryAttempt?.durationMs >= 8,
+    "failed primary recovery attempts must record their measured provider duration instead of a misleading 0ms",
+  );
+  names.push("recovery empty-response classification and measured attempt duration");
+
   let unavailablePrimaryCalls = 0;
   let unavailableFallbackCalls = 0;
   const noDuplicateFallbackRouter = new ModelRouter({

@@ -528,12 +528,13 @@ export class ModelRouter {
           await sleep(recoverable.waitMs, request.signal);
           let release: (() => void) | undefined;
           let requestTimer: ReturnType<typeof createAbortSignal> | undefined;
+          let recoveryStartedAt: number | undefined;
           const queueTimer = createAbortSignal(request.signal, queueTimeoutMs);
           try {
             release = await this.acquire(recoverable.model, queueTimer.signal, request.signal);
             queueTimer.dispose();
             requestTimer = createAbortSignal(request.signal, timeoutMs);
-            const started = this.now();
+            recoveryStartedAt = this.now();
             const text = (await this.adapter.invoke({
               modelId: recoverable.id,
               task: request.task,
@@ -544,17 +545,30 @@ export class ModelRouter {
               sampling: recoverable.model.supportsSampling ? request.sampling : undefined,
               signal: requestTimer.signal,
             })).trim();
-            if (text && !request.signal?.aborted && !requestTimer.signal.aborted) {
-              attempts.push({ modelId: recoverable.id, attempt: attempts.length + 1, durationMs: Math.max(0, this.now() - started) });
-              return {
-                text,
-                requestedModel,
-                usedModel: recoverable.id,
-                fallbackOccurred: recoverable.id !== requestedModel,
-                attempts,
-                warnings,
-              };
+
+            if (request.signal?.aborted) {
+              throw new ModelRouterError("Request was cancelled by the caller.", "cancelled", recoverable.id);
             }
+            if (requestTimer.signal.aborted) {
+              throw new ModelRouterError("Model request timed out.", "timeout", recoverable.id);
+            }
+            if (!text) {
+              throw new ModelRouterError("Provider returned an empty response.", "empty-response", recoverable.id);
+            }
+
+            attempts.push({
+              modelId: recoverable.id,
+              attempt: attempts.length + 1,
+              durationMs: Math.max(0, this.now() - recoveryStartedAt),
+            });
+            return {
+              text,
+              requestedModel,
+              usedModel: recoverable.id,
+              fallbackOccurred: recoverable.id !== requestedModel,
+              attempts,
+              warnings,
+            };
           } catch (recoveryError) {
             lastError = recoveryError;
             lastModelId = recoverable.id;
@@ -565,7 +579,12 @@ export class ModelRouter {
                 : recoveryError instanceof ModelRouterError
                   ? recoveryError.kind
                   : classifyModelError(recoveryError);
-            attempts.push({ modelId: recoverable.id, attempt: attempts.length + 1, errorKind: lastKind, durationMs: 0 });
+            attempts.push({
+              modelId: recoverable.id,
+              attempt: attempts.length + 1,
+              errorKind: lastKind,
+              durationMs: recoveryStartedAt === undefined ? 0 : Math.max(0, this.now() - recoveryStartedAt),
+            });
           } finally {
             release?.();
             requestTimer?.dispose();
