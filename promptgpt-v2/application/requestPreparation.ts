@@ -802,7 +802,10 @@ async function runBatchedCompletenessAudit(args: {
       );
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("Semantic completeness audit batch " + (batchIndex + 1) + "/" + chunks.length + " returned an invalid report object.");
+      throw new Error(
+        "Semantic completeness audit returned an invalid missingPropositions object in batch " +
+        (batchIndex + 1) + "/" + chunks.length + ".",
+      );
     }
     const record = parsed as Record<string, unknown>;
     if (!Array.isArray(record.missingPropositions) || !Array.isArray(record.missingRelations)) {
