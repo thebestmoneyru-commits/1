@@ -89,6 +89,10 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     assert(stagedProps[0]?.id === "p1" && stagedProps[1]?.id === "p2", "chunk-local IDs must be remapped to globally unique IDs");
     assert(stagedProps[1]?.sourceSpan.start === stagedSource.indexOf(secondSentence), "later chunk offsets must be restored to original source coordinates");
     assert(stagedProps[1]?.sourceSpan.text === secondSentence, "later chunk sourceSpan must remain an exact source substring");
+    assert(stagedPrompts[4]?.includes("SOURCE TEXT:") && stagedPrompts[4]?.includes(stagedSource), "the structural audit must still receive the complete original source after staged extraction");
+    assert(stagedPrompts[4]?.includes('"id":"p1"') && stagedPrompts[4]?.includes('"id":"p2"'), "the structural audit must receive the merged global proposition inventory, not a local chunk");
+    assert(stagedPrompts[4]?.includes("relation-omission") && stagedPrompts[4]?.includes("RELATION KEYS:"), "the global structural audit must retain cross-proposition omission and relation-key checks");
+    assert(!stagedPrompts[4]?.includes("STAGED STRUCTURE AUDIT BATCH"), "structural auditing must not be presented as safely batched without a cross-batch reconciliation design");
     names.push("extract long source sequentially, remap IDs, restore UTF-16 offsets, and retain global audits");
   }
 
