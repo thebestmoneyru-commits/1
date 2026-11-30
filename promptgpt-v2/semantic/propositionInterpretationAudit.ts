@@ -49,6 +49,18 @@ function validSpan(sourceText: string, value: unknown): value is TextSpan {
     /[\p{L}\p{N}]/u.test(text);
 }
 
+function getSentenceBounds(sourceText: string, position: number): { start: number; end: number } {
+  const safePosition = Math.max(0, Math.min(position, sourceText.length));
+  const previousBoundary = /[.!?…][)"'»”’]*\s+/gu;
+  let start = 0;
+  for (const match of sourceText.slice(0, safePosition).matchAll(previousBoundary)) {
+    start = (match.index ?? 0) + match[0].length;
+  }
+  const nextBoundary = /[.!?…][)"'»”’]*(?=\s|$)/u.exec(sourceText.slice(safePosition));
+  const end = nextBoundary ? safePosition + nextBoundary.index + nextBoundary[0].length : sourceText.length;
+  return { start, end };
+}
+
 /**
  * Validates a separate model's interpretation audit. Every source proposition
  * must be explicitly accounted for. Findings are evidence-linked and never
@@ -58,7 +70,10 @@ export function validatePropositionInterpretationAudit(
   sourceText: string,
   propositions: readonly Proposition[],
   input: unknown,
-  options: { allowOutOfSpanSubjectPredicateEvidence?: boolean } = {},
+  options: {
+    allowOutOfSpanSubjectPredicateEvidence?: boolean;
+    allowOutOfSpanSentenceEvidence?: boolean;
+  } = {},
 ): PropositionInterpretationAuditValidation {
   const errors: string[] = [];
   if (!isRecord(input) || !Array.isArray(input.checkedPropositionIds) || !Array.isArray(input.issues)) {
@@ -109,11 +124,16 @@ export function validatePropositionInterpretationAudit(
     const span = raw.evidenceSpan;
     const overlaps = (span.start as number) < proposition.sourceSpan.end &&
       (span.end as number) > proposition.sourceSpan.start;
-    const mayUseSentenceScopedEvidence =
+    const mayUseSameSentenceEvidence = options.allowOutOfSpanSentenceEvidence === true &&
+      (() => {
+        const propositionSentence = getSentenceBounds(sourceText, proposition.sourceSpan.start);
+        return span.start >= propositionSentence.start && span.end <= propositionSentence.end;
+      })();
+    const legacySubjectPredicateEvidence =
       options.allowOutOfSpanSubjectPredicateEvidence === true &&
       (field === "subject" || field === "predicate");
-    if (!overlaps && !mayUseSentenceScopedEvidence) {
-      errors.push(`Замечание аудита #${index + 1} указывает на фрагмент вне исходного свидетельства пропозиции ${propositionId}.`);
+    if (!overlaps && !mayUseSameSentenceEvidence && !legacySubjectPredicateEvidence) {
+      errors.push(`Замечание аудита #${index + 1} указывает на фрагмент вне исходного свидетельства пропозиции ${propositionId} и его предложения.`);
       continue;
     }
     issues.push({
