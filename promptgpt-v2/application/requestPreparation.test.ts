@@ -301,6 +301,138 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   }
 
 
+  {
+    const batchSource = "Святитель пришёл в город. Он помог людям. Прихожане встретили священника.";
+    const sentences = [
+      "Святитель пришёл в город.",
+      "Он помог людям.",
+      "Прихожане встретили священника.",
+    ];
+    let offset = 0;
+    const batchExtraction = sentences.map((sentence, index) => {
+      const start = batchSource.indexOf(sentence, offset);
+      offset = start + sentence.length;
+      const verbs = ["пришёл", "помог", "встретили"];
+      const wrongVerbs = ["уехал", "забыл", "прогнали"];
+      const subjects = ["Святитель", "Он", "Прихожане"];
+      const objects = [undefined, "людям", "священника"];
+      return {
+        id: `p${index + 1}`,
+        summary: sentence,
+        sourceSpan: { start, end: start + sentence.length, text: sentence },
+        subject: subjects[index],
+        predicate: wrongVerbs[index],
+        ...(objects[index] ? { object: objects[index] } : {}),
+        polarity: "positive",
+        qualifications: [],
+        relations: [],
+        mandatory: true,
+      };
+    });
+    const batchIssues = sentences.map((sentence, index) => {
+      const verb = ["пришёл", "помог", "встретили"][index];
+      const start = batchSource.indexOf(verb);
+      return {
+        propositionId: `p${index + 1}`,
+        field: "predicate",
+        evidenceSpan: { start, end: start + verb.length, text: verb },
+        explanation: `Predicate пропозиции p${index + 1} не соответствует глаголу исходного предложения.`,
+      };
+    });
+    const batchPrompts: string[] = [];
+    const batchOptions: Array<{ maxAttemptsPerModel?: number }> = [];
+    const batchPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        batchExtraction,
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1", "p2", "p3"], batchIssues),
+        { decisions: [
+          { issueIndex: 0, classification: "genuine-mismatch", explanation: "The predicate is incorrect." },
+          { issueIndex: 1, classification: "genuine-mismatch", explanation: "The predicate is incorrect." },
+          { issueIndex: 2, classification: "genuine-mismatch", explanation: "The predicate is incorrect." },
+        ] },
+        { repairs: [{ propositionId: "p1", predicate: "пришёл" }, { propositionId: "p2", predicate: "помог" }] },
+        { repairs: [{ propositionId: "p3", predicate: "встретили" }] },
+        interpretationAudit(["p1", "p2", "p3"]),
+        structureAudit(["p1", "p2", "p3"]),
+      ], batchPrompts, batchOptions),
+      routes,
+      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+    )({ requestId: "local-field-repair-batches", sourceText: batchSource, donorText: donor });
+    const repairPrompts = batchPrompts
+      .map((prompt, index) => ({ prompt, options: batchOptions[index] }))
+      .filter((item) => item.prompt.includes("TARGET PROPOSITION IDS:"));
+    assert(repairPrompts.length === 2, "three flagged propositions must be repaired in two bounded batches");
+    assert(
+      repairPrompts[0].prompt.includes("Святитель пришёл в город.") &&
+      repairPrompts[0].prompt.includes("Он помог людям.") &&
+      !repairPrompts[0].prompt.includes("Прихожане встретили священника."),
+      "first field-repair batch must contain only its target sentences and local proposition context",
+    );
+    assert(
+      repairPrompts[1].prompt.includes("Прихожане встретили священника.") &&
+      !repairPrompts[1].prompt.includes("Святитель пришёл в город.") &&
+      !repairPrompts[1].prompt.includes("Он помог людям."),
+      "second field-repair batch must not resend unrelated source sentences",
+    );
+    assert(
+      repairPrompts.every((item) => item.options?.maxAttemptsPerModel === 1),
+      "each local field-repair batch must use the router's bounded transient recovery without unbounded retries",
+    );
+    assert(
+      batchPrepared.inventory.propositions.map((item) => item.predicate).join("|") === "пришёл|помог|встретили",
+      "all locally repaired predicates must pass the independent interpretation and structural audits",
+    );
+    names.push("split large semantic field repairs into local source-grounded batches");
+  }
+
+  {
+    const noProgressSource = "Святитель пришёл в город.";
+    const noProgressExtraction = [{
+      id: "p1",
+      summary: "Святитель пришёл в город",
+      sourceSpan: { start: 0, end: noProgressSource.length, text: noProgressSource },
+      subject: "Святитель",
+      predicate: "в город",
+      polarity: "positive",
+      qualifications: [],
+      relations: [],
+      mandatory: true,
+    }];
+    const verbStart = noProgressSource.indexOf("пришёл");
+    const noProgressIssue = {
+      propositionId: "p1",
+      field: "predicate",
+      evidenceSpan: { start: verbStart, end: verbStart + "пришёл".length, text: "пришёл" },
+      explanation: "Предикат не выделяет глагольное ядро исходного предложения.",
+    };
+    const noProgressPrompts: string[] = [];
+    let noProgressError = "";
+    try {
+      await createStyleTransferRequestPreparer(
+        fakeRouterWithPromptCapture([
+          noProgressExtraction,
+          { missingPropositions: [], missingRelations: [] },
+          interpretationAudit(["p1"], [noProgressIssue]),
+          { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Predicate remains incorrect." }] },
+          { repairs: [{ propositionId: "p1", predicate: "Святитель пришёл" }] },
+          interpretationAudit(["p1"], [noProgressIssue]),
+          { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "The same predicate issue remains." }] },
+        ], noProgressPrompts),
+        routes,
+        { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+      )({ requestId: "stop-repeated-no-progress-repair", sourceText: noProgressSource, donorText: donor });
+    } catch (error) {
+      noProgressError = String(error);
+    }
+    const fieldRepairCallCount = noProgressPrompts.filter((prompt) => prompt.includes("TARGET PROPOSITION IDS:")).length;
+    assert(
+      noProgressError.includes("Semantic interpretation repair made no progress") && fieldRepairCallCount === 1,
+      "an unchanged source-grounded issue after a repair must stop before issuing the same repair prompt again",
+    );
+    names.push("stop repeated semantic repair cycles when the same finding and proposition state persist");
+  }
+
   const repairableInterpretationIssue = {
     propositionId: "p1",
     field: "object",
@@ -327,6 +459,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
           },
         }]),
         { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "Проверка объекта остаётся подтверждённой." }] },
+        { repairs: [] },
       ),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
@@ -392,6 +525,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         { missingPropositions: [], missingRelations: [] },
         interpretationAudit(["p1", "p2"], [sharedPredicateIssue]),
         { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "The predicate is not syntactically licensed for this proposition." }] },
+        { repairs: [] },
       ),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
@@ -482,6 +616,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         { missingPropositions: [], missingRelations: [] },
         interpretationAudit(["p1"], [objectInsidePredicateIssue]),
         { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "«Его» — прямое дополнение и должно быть отделено от глагольного ядра." }] },
+        { repairs: [] },
       ),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
@@ -514,6 +649,7 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         { missingPropositions: [], missingRelations: [] },
         interpretationAudit(["p1"], [objectAsPredicateIssue]),
         { decisions: [{ issueIndex: 0, classification: "genuine-mismatch", explanation: "В этом предложении «влечет» — сказуемое, а «превращение...» — объект." }] },
+        { repairs: [] },
       ),
       routes,
       { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
@@ -1958,9 +2094,9 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         repairs: [
           { propositionId: "p1", object: "строгими физико-химическими законами", hasObject: true },
           { propositionId: "p2", object: "совести", hasObject: true },
-          { propositionId: "p3", predicate: "не остается", object: "этическому идеалу", hasObject: true },
         ],
       },
+      { repairs: [{ propositionId: "p3", predicate: "не остается", object: "этическому идеалу", hasObject: true }] },
       interpretationAudit(["p1", "p2", "p3"]),
       structureAudit(["p1", "p2", "p3"]),
     ),
@@ -2090,9 +2226,9 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
         repairs: [
           { propositionId: "p1", predicate: "делая более разнообразным и приятным", object: "его", hasObject: true },
           { propositionId: "p2", object: "глубокое внутреннее отторжение", hasObject: true, qualifications: [{ kind: "time", value: "зачастую" }, { kind: "place", value: "у субъекта" }] },
-          { propositionId: "p3", predicate: "обнаруживает", object: "свою предельную несостоятельность", hasObject: true },
         ],
       },
+      { repairs: [{ propositionId: "p3", predicate: "обнаруживает", object: "свою предельную несостоятельность", hasObject: true }] },
       interpretationAudit(["p1", "p2", "p3"]),
       structureAudit(["p1", "p2", "p3"]),
     ),
