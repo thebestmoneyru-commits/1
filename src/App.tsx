@@ -1548,7 +1548,18 @@ function buildBackgroundDiagnosticSteps(diagnostics: any): ExtendedDiagnosticsLo
   const events = Array.isArray(diagnostics.events) ? diagnostics.events : [];
   const trace = Array.isArray(diagnostics.trace) ? diagnostics.trace : [];
   const modelCalls = Array.isArray(diagnostics.modelCalls) ? diagnostics.modelCalls : [];
+  const checkpoints = Array.isArray(diagnostics.checkpoints) ? diagnostics.checkpoints : [];
   return [
+    ...checkpoints.map((checkpoint: any) => ({
+      stage: `Контрольная точка #${checkpoint.sequence || '?'}: ${String(checkpoint.stage || 'этап')}`,
+      status: checkpoint.status === 'completed' ? 'completed' as const
+        : checkpoint.status === 'failed' ? 'failed' as const
+        : checkpoint.status === 'running' ? 'warning' as const
+        : checkpoint.status === 'warning' ? 'warning' as const : 'skipped' as const,
+      durationMs: Math.max(0, Number(checkpoint.durationMs) || 0),
+      detail: `${String(checkpoint.summary || '')} · обращений к модели: ${Number(checkpoint.modelCallCount) || 0} · событий конвейера: ${Number(checkpoint.traceEventCount) || 0}`,
+      timestamp: typeof checkpoint.at === 'number' ? new Date(checkpoint.at).toISOString() : undefined,
+    })),
     ...events.map((event: any) => ({
       stage: String(event.stage || 'Этап подготовки'),
       status: event.status === 'completed' ? 'completed' as const
@@ -2721,6 +2732,7 @@ export default function App() {
             ...buildBackgroundDiagnosticSteps({
               events: data?.jobDiagnostics?.events || [],
               trace: data?.jobDiagnostics?.trace || [],
+              checkpoints: data?.jobDiagnostics?.checkpoints || [],
             }),
             ...timingSteps,
           ].length
