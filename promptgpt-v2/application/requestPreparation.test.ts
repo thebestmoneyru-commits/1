@@ -92,6 +92,31 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
     names.push("extract long source sequentially, remap IDs, restore UTF-16 offsets, and retain global audits");
   }
 
+  {
+    const auditPrompts: string[] = [];
+    const auditPrepared = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        validExtraction,
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1"]),
+        interpretationAudit(["p2"]),
+        structureAudit(["p1", "p2"]),
+      ], auditPrompts),
+      routes,
+      {
+        stagedExtraction: false,
+        interpretationAuditBatchSize: 1,
+        analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 },
+      },
+    )({ requestId: "interpretation-batch-test", sourceText: source, donorText: donor });
+    assert(auditPrepared.inventory.propositions.length === 2, "batched interpretation audit must preserve the complete proposition inventory");
+    assert(auditPrompts[2]?.includes("STAGED INTERPRETATION AUDIT BATCH 1/2"), "first interpretation audit call must identify its batch");
+    assert(auditPrompts[3]?.includes("STAGED INTERPRETATION AUDIT BATCH 2/2"), "second interpretation audit call must identify its batch");
+    assert(auditPrompts[2]?.includes("Святитель пришёл в город."), "first audit batch must receive its containing source sentence");
+    assert(auditPrompts[3]?.includes("Он помог людям."), "second audit batch must receive its containing source sentence");
+    names.push("audit interpretation in sequential proposition batches with local source evidence");
+  }
+
 
   {
     const modifierSource = "Любая модель смысла, базирующаяся исключительно на материи, обнаруживает свою предельную несостоятельность, неизбежно сталкиваясь с неутолимой жаждой вечности.";
