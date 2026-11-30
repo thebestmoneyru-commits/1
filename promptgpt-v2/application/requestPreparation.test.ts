@@ -160,6 +160,33 @@ export async function runRequestPreparationSelfTests(): Promise<{ passed: number
   }
 
   {
+    const repairOptions: Array<{ maxAttemptsPerModel?: number }> = [];
+    const badExtraction = validExtraction.map((item, index) => index === 0
+      ? { ...item, sourceSpan: { start: 0, end: 12, text: "ошибочная цитата" } }
+      : item);
+    const repaired = await createStyleTransferRequestPreparer(
+      fakeRouterWithPromptCapture([
+        badExtraction,
+        validExtraction.map((item) => ({
+          id: item.id,
+          sourceSpan: item.sourceSpan,
+        })),
+        { missingPropositions: [], missingRelations: [] },
+        interpretationAudit(["p1", "p2"]),
+        structureAudit(["p1", "p2"]),
+      ], [], repairOptions),
+      routes,
+      { analyzer: { minWordsForReliableProfile: 100, minSentencesForReliableProfile: 10 } },
+    )({ requestId: "primary-source-span-retry", sourceText: source, donorText: donor });
+    assert(repaired.inventory.propositions.length === 2, "source-span repair must retain the already extracted proposition inventory");
+    assert(
+      repairOptions[1]?.maxAttemptsPerModel === 2,
+      "primary source-span repair must allow one bounded retry for transient provider unavailability",
+    );
+    names.push("retry transient provider failures during primary source-span repair without changing semantic fields");
+  }
+
+  {
     const repairSource = "Святитель пришёл в город, потому что он помог людям. Дополнительное утверждение сохранено.";
     const firstText = "Святитель пришёл в город";
     const secondText = "он помог людям";
