@@ -27,11 +27,13 @@ export interface PreparedStyleTransferApiOptions {
  */
 export function createPreparedStyleTransferApiRouter(options: PreparedStyleTransferApiOptions): Router {
   const callsBySignal = new WeakMap<AbortSignal, ModelCallDiagnostic[]>();
+  const progressBySignal = new WeakMap<AbortSignal, StyleTransferPreparationInput["onProgress"]>();
   const generate = options.modelRouter.generate.bind(options.modelRouter);
   const instrumentedRouter = {
     async generate(request: ModelRouterRequest) {
       const startedAt = Date.now();
       const calls = request.signal ? callsBySignal.get(request.signal) : undefined;
+      const reportProgress = request.signal ? progressBySignal.get(request.signal) : undefined;
       const lowerPrompt = request.prompt.toLocaleLowerCase("ru-RU");
       const label = lowerPrompt.includes("аудит полноты") ? "completeness-audit"
         : lowerPrompt.includes("аудит интерпретации") ? "interpretation-audit"
@@ -39,6 +41,12 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
         : lowerPrompt.includes("adjudication") || lowerPrompt.includes("разбор замечаний") ? "structure-adjudication"
         : lowerPrompt.includes("восстанови только подтверждённые") ? "structure-repair"
         : "semantic-extraction";
+      const currentCall = { label, requestedModel: request.preferredModel, startedAt };
+      reportProgress?.({
+        event: { stage: label, status: "running", at: startedAt, detail: `Начат вызов модели ${request.preferredModel}.` },
+        modelCalls: calls ? [...calls] : [],
+        currentCall,
+      });
       try {
         const result = await generate(request);
         calls?.push({
@@ -52,6 +60,10 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
           prompt: request.prompt.slice(0, 500),
           attempts: result.attempts,
           durationMs: Math.max(0, Date.now() - startedAt),
+        });
+        reportProgress?.({
+          event: { stage: label, status: "completed", at: Date.now(), durationMs: Math.max(0, Date.now() - startedAt), detail: `Вызов завершён: ${result.usedModel}; попыток: ${result.attempts.length}; fallback: ${result.fallbackOccurred ? "да" : "нет"}.` },
+          modelCalls: calls ? [...calls] : [],
         });
         return result;
       } catch (error) {
@@ -73,6 +85,10 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
           }),
           durationMs: Math.max(0, Date.now() - startedAt),
         });
+        reportProgress?.({
+          event: { stage: label, status: "failed", at: Date.now(), durationMs: Math.max(0, Date.now() - startedAt), detail: error instanceof Error ? error.message : String(error) },
+          modelCalls: calls ? [...calls] : [],
+        });
         throw error;
       }
     },
@@ -85,16 +101,33 @@ export function createPreparedStyleTransferApiRouter(options: PreparedStyleTrans
   const prepareRequest = async (input: Parameters<typeof basePrepareRequest>[0]) => {
     const startedAt = Date.now();
     const calls: ModelCallDiagnostic[] = [];
-    if (input.signal) callsBySignal.set(input.signal, calls);
+    if (input.signal) {
+      callsBySignal.set(input.signal, calls);
+      if (input.onProgress) progressBySignal.set(input.signal, input.onProgress);
+    }
     try {
       const prepared = await basePrepareRequest(input);
+      const preparationDurationMs = Math.max(0, Date.now() - startedAt);
+      input.onProgress?.({
+        event: { stage: "request-preparation", status: "completed", at: Date.now(), durationMs: preparationDurationMs, detail: "Подготовка смысловой карты, аудитов и профиля донора завершена." },
+        modelCalls: calls.map((call, index) => ({ ...call, sequence: index + 1 })),
+      });
       return {
         ...prepared,
-        preparationDurationMs: Math.max(0, Date.now() - startedAt),
+        preparationDurationMs,
         preparationModelCalls: calls.map((call, index) => ({ ...call, sequence: index + 1 })),
       };
+    } catch (error) {
+      input.onProgress?.({
+        event: { stage: "request-preparation", status: "failed", at: Date.now(), durationMs: Math.max(0, Date.now() - startedAt), detail: error instanceof Error ? error.message : String(error) },
+        modelCalls: calls.map((call, index) => ({ ...call, sequence: index + 1 })),
+      });
+      throw error;
     } finally {
-      if (input.signal) callsBySignal.delete(input.signal);
+      if (input.signal) {
+        callsBySignal.delete(input.signal);
+        progressBySignal.delete(input.signal);
+      }
     }
   };
   return createStyleTransferApiRouter({
