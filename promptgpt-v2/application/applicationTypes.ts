@@ -60,6 +60,8 @@ export interface StyleTransferRequest {
   /** Runs one compact recovery synthesis pass if all initial candidates fail with transient upstream errors. */
   enableCompactRecovery?: boolean;
   signal?: AbortSignal;
+  /** Live diagnostic callback used by the background-job store; never serialized to model prompts. */
+  onTrace?: (trace: readonly TransferTraceEvent[]) => void;
 }
 
 export interface CandidateDiagnosticStep {
