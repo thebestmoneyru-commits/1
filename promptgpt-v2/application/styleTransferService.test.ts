@@ -907,7 +907,16 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
   }
 
   {
-    const { sourceText, request } = fixture();
+    const { request } = fixture();
+    const donorStyleText = Array.from({ length: 36 }, () =>
+      "Во-первых, автор обстоятельно рассматривает важные обстоятельства и показывает их значение для общей мысли. Однако затем он обращается к дальнейшему рассуждению и поясняет вывод."
+    ).join("\n\n");
+    const donorStyleProfile = analyzeStyleDNA(donorStyleText, {
+      minWordsForReliableProfile: 1,
+      minSentencesForReliableProfile: 1,
+    });
+    const donorStyleBaseline = createDonorStyleBaseline(donorStyleProfile, donorStyleText);
+    assert(donorStyleBaseline.ok && donorStyleBaseline.baseline, "compact-recovery donor baseline must be created");
     let recoveryCall = 0;
     const service = new StyleTransferService({
       candidateGenerator: {
@@ -915,7 +924,7 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
           recoveryCall++;
           if (recoveryCall === 1) throw new Error("503 UNAVAILABLE");
           assert(prompt.includes("ТЕКСТ-ДОНОР") || prompt.includes("ИСХОДНЫЙ ТЕКСТ"), "compact recovery prompt includes source");
-          return sourceText;
+          return donorStyleText;
         },
       },
       critic: { async review() { throw new Error("critic must not run"); } },
@@ -932,10 +941,11 @@ export async function runStyleTransferServiceSelfTests(): Promise<{ passed: numb
     });
     const result = await service.execute({
       ...request,
+      donorBaseline: donorStyleBaseline.baseline!,
       generation: { ...request.generation, candidateCount: 1, adaptive: true },
       enableCompactRecovery: true,
     });
-    assert(recoveryCall === 2 && result.status === "accepted" && result.selectedText === sourceText,
+    assert(recoveryCall === 2 && result.status === "accepted" && result.selectedText === donorStyleText,
       "enableCompactRecovery must rescue request when initial candidates fail transiently");
     assert(result.warnings.some((w) => w.includes("компактная восстановительная генерация")),
       "compact recovery must record diagnostic warning");
