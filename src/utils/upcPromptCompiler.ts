@@ -20,6 +20,8 @@ export type UPCStrategy =
   | "DATA";
 
 export interface UPCForm {
+  domainOverride: UPCDomain | "";
+  strategyOverride: UPCStrategy | "";
   task: string;
   context: string;
   constraints: string;
@@ -44,6 +46,8 @@ export interface UPCForm {
 }
 
 export const EMPTY_UPC_FORM: UPCForm = {
+  domainOverride: "",
+  strategyOverride: "",
   task: "",
   context: "",
   constraints: "",
@@ -409,8 +413,8 @@ ${assumptionText}
 
 export function compileUniversalPrompt(form: UPCForm): UPCCompilation {
   const task = clean(form.task);
-  const domain = classifyDomain(form);
-  const strategy = chooseStrategy(domain, task);
+  const domain = form.domainOverride || classifyDomain(form);
+  const strategy = form.strategyOverride || chooseStrategy(domain, task);
   const assumptions = assumptionsFor(form);
   const promptForExecutor = makePrompt(form, domain, strategy, assumptions);
   const requiredSections = [
