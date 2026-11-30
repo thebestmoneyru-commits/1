@@ -760,7 +760,7 @@ async function runBatchedInterpretationAudit(args: {
     });
     const coreStart = Math.min(...bounds.map((item) => item.start));
     const coreEnd = Math.max(...bounds.map((item) => item.end));
-    const sentenceBoundary = /[.!?…][)"'»”’]*\\s+/gu;
+    const sentenceBoundary = /[.!?…][)"'»”’]*\s+/gu;
     const precedingBoundaries = [...args.sourceText.slice(0, coreStart).matchAll(sentenceBoundary)];
     // Include one preceding sentence so pronouns and discourse references can be checked in context.
     const baseOffset = precedingBoundaries.length >= 2
