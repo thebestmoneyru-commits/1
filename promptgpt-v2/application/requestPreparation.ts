@@ -1562,7 +1562,7 @@ export function createStyleTransferRequestPreparer(
         sourceText,
         propositions: completePropositions,
         fullPrompt: auditPrompt,
-        maxChunkCharacters: options.completenessAuditChunkCharacters ?? options.extractionChunkCharacters ?? 3_500,
+        maxChunkCharacters: options.completenessAuditChunkCharacters ?? 3_500,
         thinking: prepThinking,
         timeoutMs: options.completenessAuditTimeoutMs ?? options.extractionTimeoutMs ?? 45_000,
         signal,
