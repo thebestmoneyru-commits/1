@@ -1818,6 +1818,7 @@ export function createStyleTransferRequestPreparer(
       const verifyAndAdjudicateInterpretation = async (
         propositionsToAudit: typeof completePropositions,
         remainingFieldRepairs: number,
+        previousRepairAttempt?: { issueFingerprint: string; propositionFingerprint: string },
       ): Promise<{ propositions: typeof completePropositions; deferredLogicalRelations: PropositionInterpretationIssue[] }> => {
         if (signal?.aborted) throw new Error("Request preparation was cancelled.");
         let workingPropositions = propositionsToAudit;
@@ -2323,6 +2324,40 @@ export function createStyleTransferRequestPreparer(
         });
       }
 
+      const currentIssueFingerprint = JSON.stringify(
+        confirmedInterpretationIssues
+          .map((issue) => ({
+            propositionId: issue.propositionId,
+            field: issue.field,
+            evidence: normalizeEvidenceText(issue.evidenceSpan.text),
+          }))
+          .sort((a, b) => `${a.propositionId}:${a.field}:${a.evidence}`.localeCompare(`${b.propositionId}:${b.field}:${b.evidence}`)),
+      );
+      const currentRepairableIds = [...new Set(confirmedInterpretationIssues.map((issue) => issue.propositionId))];
+      const fingerprintPropositions = (propositions: typeof workingPropositions, ids: string[]) => JSON.stringify(
+        propositions
+          .filter((item) => ids.includes(item.id))
+          .map((item) => ({
+            id: item.id,
+            summary: item.summary,
+            subject: item.subject,
+            predicate: item.predicate,
+            object: item.object ?? null,
+            polarity: item.polarity,
+            modality: item.modality ?? null,
+            qualifications: item.qualifications,
+          }))
+          .sort((a, b) => a.id.localeCompare(b.id)),
+      );
+      const currentPropositionFingerprint = fingerprintPropositions(workingPropositions, currentRepairableIds);
+      if (previousRepairAttempt &&
+          previousRepairAttempt.issueFingerprint === currentIssueFingerprint &&
+          previousRepairAttempt.propositionFingerprint === currentPropositionFingerprint) {
+        throw new Error(
+          "Semantic interpretation repair made no progress: the same source-grounded findings and proposition fields remain after the previous repair. Preparation stopped safely instead of repeating the same model prompt.",
+        );
+      }
+
       if (confirmedInterpretationIssues.length && remainingFieldRepairs > 0) {
         const flaggedPropositionIds = [...new Set(confirmedInterpretationIssues.map((issue) => issue.propositionId))];
         const repairableFields = new Set(["subject", "predicate", "object", "polarity", "modality", "qualification", "attribution", "scope", "other"]);
@@ -2497,7 +2532,20 @@ export function createStyleTransferRequestPreparer(
               const repairedValidation = validatePropositionExtraction(sourceText, patched);
               if (repairedValidation.valid) {
                 validateRelationExpressionAnchors(sourceText, repairedValidation.propositions);
-                return verifyAndAdjudicateInterpretation(repairedValidation.propositions, remainingFieldRepairs - 1);
+                const repairedPropositionFingerprint = fingerprintPropositions(repairedValidation.propositions, flaggedPropositionIds);
+                if (repairedPropositionFingerprint === currentPropositionFingerprint) {
+                  throw new Error(
+                    "Semantic interpretation repair made no progress: the model returned no changes to the flagged proposition fields. Preparation stopped safely.",
+                  );
+                }
+                return verifyAndAdjudicateInterpretation(
+                  repairedValidation.propositions,
+                  remainingFieldRepairs - 1,
+                  {
+                    issueFingerprint: currentIssueFingerprint,
+                    propositionFingerprint: repairedPropositionFingerprint,
+                  },
+                );
               }
             }
           }
