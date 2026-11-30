@@ -361,7 +361,7 @@ function getOrCreateV2RouterForModel(preferredModelId: string): express.Router {
   });
 
   const router = createPreparedStyleTransferApiRouter({
-    buildId: "feature/promptgpt-one-click-stable-mode-2026-11-26@2026-11-29-fast-semantic-low-thinking-ant-copy-best-of-two",
+    buildId: "feature/promptgpt-one-click-stable-mode-2026-11-26@2026-11-30-diagnostics-recovery",
     service: v2Runtime.service,
     modelRouter: v2Runtime.router,
     routes: catalog.routes,
