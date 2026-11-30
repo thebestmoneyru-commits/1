@@ -2445,7 +2445,6 @@ export default function App() {
       return;
     }
     primePromptCompletionSound();
-    primePromptCompletionSound();
     const startedPerf = performance.now();
     const startedIso = new Date().toISOString();
     setIsGeneratingDna(true);
@@ -2575,6 +2574,7 @@ export default function App() {
   };
 
   const handleRunV2Pipeline = async () => {
+    primePromptCompletionSound();
     const t0 = performance.now();
     const startedIso = new Date().toISOString();
     setIsGeneratingDna(true);
@@ -2702,12 +2702,26 @@ export default function App() {
           inputChars: donorText.length + contentText.length,
           outputChars: outStr.length,
           warnings: Array.isArray(data?.warnings) ? data.warnings : [],
-          steps: timingSteps.length ? timingSteps : [{
-            stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
-            status: data?.status === 'accepted' || data?.status === 'needs-review' ? 'completed' : 'warning',
-            durationMs: Number(data?.totalDurationMs) || elapsed,
-            detail: `Статус: ${data?.status || 'неизвестен'}; интенсивность ${v2StyleIntensity}/5; модель ${data?.usedModel || chosenModel}`,
-          }],
+          steps: [
+            ...buildBackgroundDiagnosticSteps(data?.jobDiagnostics),
+            ...timingSteps,
+          ].length
+            ? [...buildBackgroundDiagnosticSteps(data?.jobDiagnostics), ...timingSteps]
+            : [{
+                stage: 'PromptGPT v2 Pipeline (/api/v2/style-transfer)',
+                status: data?.status === 'accepted' || data?.status === 'needs-review' ? 'completed' : 'warning',
+                durationMs: Number(data?.totalDurationMs) || elapsed,
+                detail: `Статус: ${data?.status || 'неизвестен'}; интенсивность ${v2StyleIntensity}/5; модель ${data?.usedModel || chosenModel}`,
+              }],
+          details: {
+            job: data?.jobDiagnostics || null,
+            trace: data?.trace || [],
+            modelCalls: data?.modelCalls || [],
+            stagePrompts: data?.stagePrompts || [],
+            candidates: data?.candidates || [],
+            selectionDiagnostics: data?.selectionDiagnostics || null,
+            dnaDiagnostics40: data?.dnaDiagnostics40 || null,
+          },
         };
         setDnaDiagnostics(diagLog);
         saveToHistory(
@@ -2723,8 +2737,35 @@ export default function App() {
             diagnosticsSnapshot: { v2Data: data, log: diagLog },
           }
         );
-      } else if (data?.error?.message) {
-        setError(data.error.message);
+      } else {
+        const errorMessage = data?.error?.message ||
+          'PromptGPT v2 завершил работу без принятого текста (статус: ' + (data?.status || 'неизвестен') + ').';
+        setError(errorMessage);
+        const failureDetails = {
+          events: data?.jobDiagnostics?.events || [],
+          modelCalls: data?.modelCalls || data?.jobDiagnostics?.modelCalls || [],
+          trace: data?.trace || data?.jobDiagnostics?.trace || [],
+          candidates: data?.candidates || [],
+          selectionDiagnostics: data?.selectionDiagnostics || null,
+          stagePrompts: data?.stagePrompts || [],
+        };
+        setDnaDiagnostics({
+          operation: 'PromptGPT v2 Pipeline',
+          startedAt: startedIso,
+          finishedAt: new Date().toISOString(),
+          durationMs: Number(data?.totalDurationMs) || elapsed,
+          model: data?.usedModel || chosenModel,
+          status: 'error',
+          ...(typeof data?.buildId === 'string' ? { buildId: data.buildId } : {}),
+          activeFlags: activeFlagNames,
+          activeShieldsCount,
+          inputChars: donorText.length + contentText.length,
+          outputChars: 0,
+          warnings: Array.isArray(data?.warnings) ? data.warnings : [],
+          error: errorMessage,
+          steps: buildBackgroundDiagnosticSteps(failureDetails),
+          details: failureDetails,
+        });
       }
     } catch (err: any) {
       const elapsed = Math.round(performance.now() - t0);
@@ -2759,6 +2800,17 @@ export default function App() {
         serverResponse: serverPayload,
       });
       setError(errorMessage);
+      const backgroundDiagnostics = serverPayload?.diagnostics || {};
+      const errorSteps = buildBackgroundDiagnosticSteps(backgroundDiagnostics);
+      if (errorCode || failedStage !== 'не определён сервером') {
+        errorSteps.push({
+          stage: 'Сбой фонового задания PROMPTGPT v2: ' + failedStage,
+          status: 'failed',
+          durationMs: elapsed,
+          detail: errorMessage + (errorCode ? '; код: ' + errorCode : '') +
+            (errorBuildId ? '; сборка: ' + errorBuildId : '; сборка сервера не получена'),
+        });
+      }
       setDnaDiagnostics({
         operation: 'PromptGPT v2 Pipeline',
         startedAt: startedIso,
@@ -2771,19 +2823,22 @@ export default function App() {
         activeShieldsCount,
         inputChars: donorText.length + contentText.length,
         outputChars: 0,
-        warnings: errorCode ? [\`Код ошибки сервера: \${errorCode}\`, \`Этап: \${failedStage}\`] : [\`Этап: \${failedStage}\`],
-        error: errorMessage,
-        steps: [
-          {
-            stage: \`Сбой фонового задания PROMPTGPT v2: \${failedStage}\`,
-            status: 'failed',
-            durationMs: elapsed,
-            detail: \`\${errorMessage}\${errorCode ? \`; код: \${errorCode}\` : ''}\${errorBuildId ? \`; сборка: \${errorBuildId}\` : '; сборка сервера не получена'}\`,
-          },
+        warnings: [
+          ...(errorCode ? ['Код ошибки сервера: ' + errorCode] : []),
+          'Этап: ' + failedStage,
+          ...(backgroundDiagnostics.currentCall
+            ? ['Незавершённый вызов: ' + backgroundDiagnostics.currentCall.label + ' / ' + backgroundDiagnostics.currentCall.requestedModel]
+            : []),
         ],
+        error: errorMessage,
+        steps: errorSteps,
+        details: backgroundDiagnostics.events || backgroundDiagnostics.trace || backgroundDiagnostics.modelCalls
+          ? backgroundDiagnostics
+          : serverPayload,
       });
     } finally {
       setIsGeneratingDna(false);
+      playPromptCompletionSound();
     }
   };
 
