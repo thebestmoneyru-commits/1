@@ -175,20 +175,45 @@ export async function runStyleTransferApiSelfTests(): Promise<{ passed: number; 
     assert(jobStart.status === 202 && typeof jobStartBody.jobId === "string" && jobStartBody.status === "running",
       "POST /jobs must return 202 Accepted immediately with jobId");
 
-    let jobFinal: { status?: string; result?: { selectedText?: string } } | undefined;
+    let jobFinal: { status?: string; buildId?: string; result?: { selectedText?: string } } | undefined;
     for (let poll = 0; poll < 20; poll++) {
       await new Promise((resolve) => setTimeout(resolve, 15));
       const pollRes = await fetch(`${base}/jobs/${encodeURIComponent(jobStartBody.jobId!)}`, {
         headers: { "x-test-auth": "allowed" },
       });
       assert(pollRes.status === 200, "GET /jobs/:jobId must return 200 for known job");
-      const pollData = await pollRes.json() as { status?: string; result?: { selectedText?: string } };
+      const pollData = await pollRes.json() as { status?: string; buildId?: string; result?: { selectedText?: string } };
       if (pollData.status === "completed") {
         jobFinal = pollData;
         break;
       }
     }
     assert(jobFinal?.result?.selectedText === "Асинхронный текст", "async polling must resolve with full StyleTransferResponse");
+    assert(jobFinal?.buildId === "test-build-marker", "successful async job status must expose the server build marker");
+
+    prepareMode = "preparation-error";
+    const failedJobStart = await fetch(`${base}/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-auth": "allowed" },
+      body: JSON.stringify({ requestId: "async-failed-job-test", sourceText: "Текст", donorText: "Текст донора" }),
+    });
+    const failedJobStartBody = await failedJobStart.json() as { jobId?: string };
+    assert(failedJobStart.status === 202 && typeof failedJobStartBody.jobId === "string",
+      "failed async job must still be accepted before background processing");
+    let failedJob: { status?: string; buildId?: string; error?: { code?: string } } | undefined;
+    for (let poll = 0; poll < 20; poll++) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      const pollRes = await fetch(`${base}/jobs/${encodeURIComponent(failedJobStartBody.jobId!)}`, {
+        headers: { "x-test-auth": "allowed" },
+      });
+      failedJob = await pollRes.json() as { status?: string; buildId?: string; error?: { code?: string } };
+      if (failedJob.status === "failed") break;
+    }
+    assert(failedJob?.status === "failed", "background preparation failure must be exposed as failed job");
+    assert(failedJob?.buildId === "test-build-marker", "failed async job status must expose the exact server build marker");
+    assert(failedJob?.error?.code === "PREPARATION_FAILED", "failed async job must preserve the structured server error code");
+    names.push("expose server build marker and structured error for failed async jobs");
+    prepareMode = "ok";
 
     const missingJob = await fetch(`${base}/jobs/non-existent-id`, {
       headers: { "x-test-auth": "allowed" },
