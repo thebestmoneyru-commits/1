@@ -3297,7 +3297,7 @@ export default function App() {
                 className="mt-1 inline-flex max-w-full items-center rounded-md border border-emerald-500/50 bg-emerald-950/70 px-2 py-1 text-[11px] font-semibold text-emerald-300"
                 title="Открыта рабочая экспериментальная ветка"
               >
-                feature/promptgpt-one-click-stable-mode-2026-11-26
+                feature/2026-11-26
               </div>
               <div
                 data-testid="server-build-id-label"
