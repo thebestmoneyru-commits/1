@@ -57,6 +57,63 @@ export function runPropositionInterpretationAuditSelfTests(): { passed: number; 
     "an issue must cite the evidence span of its proposition");
   names.push("reject findings detached from their proposition evidence");
 
+  const narrowObjectProposition: Proposition = {
+    ...propositions[1],
+    sourceSpan: {
+      start: source.indexOf("людям"),
+      end: source.indexOf("людям") + "людям".length,
+      text: "людям",
+    },
+  };
+  const sameSentenceObjectEvidence = validatePropositionInterpretationAudit(
+    source,
+    [narrowObjectProposition],
+    {
+      checkedPropositionIds: ["p2"],
+      issues: [{
+        propositionId: "p2",
+        field: "object",
+        evidenceSpan: {
+          start: source.indexOf("помог"),
+          end: source.indexOf("помог") + "помог".length,
+          text: "помог",
+        },
+        explanation: "Проверить связь общего сказуемого с объектом.",
+      }],
+    },
+    { allowOutOfSpanSentenceEvidence: true },
+  );
+  assert(
+    sameSentenceObjectEvidence.valid,
+    "exact evidence outside a narrow span must be admitted only when it remains in the same sentence for downstream adjudication",
+  );
+  names.push("allow exact same-sentence object evidence outside a narrow proposition span");
+
+  const crossSentenceObjectEvidence = validatePropositionInterpretationAudit(
+    source,
+    [narrowObjectProposition],
+    {
+      checkedPropositionIds: ["p2"],
+      issues: [{
+        propositionId: "p2",
+        field: "object",
+        evidenceSpan: {
+          start: source.indexOf("Святитель"),
+          end: source.indexOf("Святитель") + "Святитель".length,
+          text: "Святитель",
+        },
+        explanation: "Неподтверждённое свидетельство из другого предложения.",
+      }],
+    },
+    { allowOutOfSpanSentenceEvidence: true },
+  );
+  assert(
+    !crossSentenceObjectEvidence.valid &&
+      crossSentenceObjectEvidence.errors.some((item) => item.includes("его предложения")),
+    "same-sentence evidence mode must continue rejecting evidence from another sentence",
+  );
+  names.push("reject out-of-sentence evidence even when sentence-scoped adjudication is enabled");
+
   const unknownId = validatePropositionInterpretationAudit(source, propositions, {
     checkedPropositionIds: ["p1", "p2"],
     issues: [{
